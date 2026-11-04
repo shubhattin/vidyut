@@ -472,11 +472,20 @@ impl Packer {
 
     /// Loads a packer from disk.
     pub(crate) fn read(registry_path: &Path) -> Result<Self> {
-        let mut ret = Self::new();
-
         let file = File::open(registry_path)?;
         let reader = BufReader::new(file);
         let registry: Registry = rmp_serde::from_read(reader)?;
+        Ok(Self::from_registry(registry))
+    }
+
+    /// Loads a packer from the bytes of a `registry.msgpack` file.
+    pub(crate) fn from_bytes(registry: &[u8]) -> Result<Self> {
+        let registry: Registry = rmp_serde::from_slice(registry)?;
+        Ok(Self::from_registry(registry))
+    }
+
+    fn from_registry(registry: Registry) -> Self {
+        let mut ret = Self::new();
 
         let Registry {
             count,
@@ -526,7 +535,7 @@ impl Packer {
             .map(|(i, x)| (x.clone(), Id(i)))
             .collect();
 
-        Ok(ret)
+        ret
     }
 
     /// Writes the registry to disk.

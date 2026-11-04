@@ -152,6 +152,16 @@ impl Chedaka {
         })
     }
 
+    /// Creates a segmenter from already-loaded parts, e.g. a kosha built with
+    /// [`Kosha::from_bytes`] and a model read with [`Model::from_bytes`].
+    pub fn from_parts(sandhi: Splitter, kosha: Kosha, model: Model) -> Self {
+        Chedaka {
+            sandhi,
+            kosha,
+            model,
+        }
+    }
+
     /// Returns a reference to this chedaka's underlying kosha.
     ///
     /// We provide this method so that callers who want direct access to a kosha can reuse the

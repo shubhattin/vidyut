@@ -69,9 +69,9 @@ impl<'a> From<&Option<PadaEntry<'a>>> for State {
         match val {
             Some(PadaEntry::Subanta(s)) => {
                 if s.pratipadika_entry().is_avyaya() {
-                    State::Subanta(s.linga(), s.vibhakti(), s.vacana())
-                } else {
                     State::Avyaya
+                } else {
+                    State::Subanta(s.linga(), s.vibhakti(), s.vacana())
                 }
             }
             Some(PadaEntry::Tinanta(t)) => State::Tinanta(t.purusha(), t.vacana()),
@@ -139,6 +139,12 @@ impl Model {
         let reader = BufReader::new(file);
         let ret: Model = rmp_serde::from_read(reader)?;
 
+        Ok(ret)
+    }
+
+    /// Reads a model from the bytes of a `model.msgpack` file.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        let ret: Model = rmp_serde::from_slice(bytes)?;
         Ok(ret)
     }
 

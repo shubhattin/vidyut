@@ -101,6 +101,16 @@ impl Kosha {
         Ok(Self { fst, packer })
     }
 
+    /// Creates a kosha from in-memory data: the bytes of `padas.fst` and `registry.msgpack`.
+    ///
+    /// Useful when the data is embedded in the binary (e.g. with `include_bytes!`) or fetched at
+    /// runtime instead of being read from a directory.
+    pub fn from_bytes(fst: Vec<u8>, registry: &[u8]) -> Result<Self> {
+        let fst = Map::new(fst)?;
+        let packer = Packer::from_bytes(registry)?;
+        Ok(Self { fst, packer })
+    }
+
     /// Returns the number of words in the kosha.
     pub fn len(&self) -> usize {
         self.packer.count
@@ -726,6 +736,16 @@ mod tests {
         assert!(lex.contains_prefix("gacCat"));
         assert!(lex.contains_prefix("gacCati"));
         assert!(!lex.contains_prefix("gacCant"));
+
+        // from_bytes: same data, read from memory.
+        let fst = std::fs::read(dir.path().join("padas.fst"))?;
+        let registry = std::fs::read(dir.path().join("registry.msgpack"))?;
+        let mem = Kosha::from_bytes(fst, &registry)?;
+        assert!(mem.contains_key("agnim"));
+        assert!(mem.contains_key("gacCati"));
+        assert!(!mem.contains_key("gacCanti"));
+        assert_eq!(mem.get_all("gacCati").len(), 2);
+        assert_eq!(mem.len(), lex.len());
 
         /*
         // get_all
