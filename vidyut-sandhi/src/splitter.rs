@@ -281,8 +281,16 @@ impl Splitter {
                 Location::WithinChunk
             };
 
+            // If an avagraha follows, then the text itself marks where `a` was dropped. So, the
+            // second word can't start with any other vowel: `rAmo'sti` is not `rAmas a'sti`.
+            let avagraha_follows = input[j..].trim_start().starts_with('\'');
+
             if let Some(pairs) = self.map.get_vec(combination) {
                 for (f, s) in pairs {
+                    if avagraha_follows && s.starts_with(sounds::is_ac) {
+                        continue;
+                    }
+
                     let first = CompactString::from(&input[0..i]) + f;
                     let mut second = String::from(s) + &input[j..];
 
@@ -554,6 +562,23 @@ mod tests {
         // Not at the end of a chunk.
         let actual = sandhi.split_at("saMskfta", 2);
         assert!(actual.iter().all(|s| !s.is_end_of_chunk()));
+    }
+
+    #[test]
+    fn test_split_with_avagraha() {
+        let sandhi = generated_splitter();
+        for input in ["rAmo'sti", "rAmo 'sti"] {
+            let actual = sandhi.split_all(input);
+            assert!(actual
+                .iter()
+                .any(|s| s.first() == "rAmas" && s.second() == "asti"));
+            // No splits like `rAmas + a'sti`.
+            for s in actual.iter().filter(|s| s.kind() == Kind::Standard) {
+                let mut chars = s.second().chars().filter(|c| *c != ' ');
+                let starts_with_ac = chars.next().is_some_and(sounds::is_ac);
+                assert!(!(starts_with_ac && chars.next() == Some('\'')), "{s:?}");
+            }
+        }
     }
 
     #[test]

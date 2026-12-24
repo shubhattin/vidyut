@@ -18,7 +18,6 @@ pub fn is_sanskrit(c: char) -> bool {
 /// Returns whether the given sound is a vowel.
 ///
 /// `ac` is the Paninian name for the Sanskrit vowels.
-#[allow(dead_code)]
 pub fn is_ac(c: char) -> bool {
     static AC: OnceLock<Set> = OnceLock::new();
     AC.get_or_init(|| Set::from("aAiIuUfFxXeEoO"));
