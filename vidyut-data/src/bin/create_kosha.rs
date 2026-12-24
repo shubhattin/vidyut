@@ -777,10 +777,11 @@ fn read_basic_avyayas(builder: &mut Builder, path: &Path) -> Result<Pratipadikas
 }
 
 fn create_sarvanamas(builder: &mut Builder) -> Entries {
+    // `qatara` and `qatama` are pratyayas, so use their derivatives instead (see below).
     let mut sarva_adi: Vec<&str> = vidyut_prakriya::ganapatha::SARVADI
         .items()
         .iter()
-        .filter(|x| !matches!(**x, "qatara" | "qatama" | "Batavu~"))
+        .filter(|x| !matches!(**x, "qatara" | "qatama" | "Bavatu"))
         .map(|x| *x)
         .collect();
 
@@ -788,11 +789,11 @@ fn create_sarvanamas(builder: &mut Builder) -> Entries {
         "katara", "katama", "yatara", "yatama", "tatara", "tatama", "ekatara", "ekatama",
     ]);
 
-    // TODO: Bavatu~
+    // TODO: Bavatu~ (`vidyut-prakriya` treats `Bavatu` as a regular u-stem.)
     let mut ret = Vec::new();
     let v = create_vyakarana();
     let lvv = sup_options();
-    for text in vidyut_prakriya::ganapatha::SARVADI.items() {
+    for text in sarva_adi {
         let phit = Pratipadika::basic(Slp1String::from(text).expect("ascii"));
         let b = match phit {
             Pratipadika::Basic(ref b) => b,
