@@ -233,6 +233,13 @@ fn sutra_7_2_9() {
     // kfti?
     assert_has_lat(&[], &d("rudi~r", Adadi), &["roditi"]);
     assert_has_lat(&[], &d("Yizva\\pa~", Adadi), &["svapiti"]);
+
+    // 7.2.9.1: the grah group takes iw.
+    assert_has_krdanta(&["vi"], &d("graha~^", Kryadi), Krt::ktin, &["vigfhIti"]);
+    assert_has_krdanta(&["upa"], &d("zRi\\ha~", Divadi), Krt::ktin, &["upasnihiti"]);
+    assert_has_krdanta(&["ni"], &d("kuca~", Bhvadi), Krt::ktin, &["nikuciti"]);
+    assert_has_krdanta(&["ni"], &d("kuca~", Tudadi), Krt::ktin, &["nikuciti"]);
+    assert_has_krdanta(&["ni"], &d("paWa~", Bhvadi), Krt::ktin, &["nipaWiti"]);
 }
 
 #[test]
@@ -522,6 +529,18 @@ fn sutra_7_2_16() {
 }
 
 #[test]
+fn sutra_7_2_19() {
+    let drsh = d("YiDfzA~", Svadi);
+    assert_has_krdanta(&[], &drsh, Krt::kta, &["Dfzwa", "Darzita"]);
+    assert_has_krdanta(&[], &d("Sasu~", Svadi), Krt::kta, &["Sasta", "Sasita"]);
+}
+
+#[test]
+fn sutra_7_2_20() {
+    let drh = d("dfha~", Svadi);
+    assert_has_krdanta(&[], &drh, Krt::kta, &["dfQa", "dfhita"]);
+}
+#[test]
 fn sutra_7_2_23() {
     assert_has_krdanta(&[], &d("Guzi~r", Bhvadi), Krt::kta, &["Guzwa", "Guzita"]);
     assert_has_krdanta(
@@ -554,6 +573,18 @@ fn sutra_7_2_25() {
         Krt::kta,
         &["aByarRa", "aByarRRa", "aByardita"],
     );
+}
+
+#[test]
+fn sutra_7_2_27() {
+    // The nipatana forms and the usual iw forms are both allowed.
+    assert_has_krdanta(&[], &d("damu~", Divadi), Krt::kta, &["dAnta", "damita"]);
+    assert_has_krdanta(&[], &d("Samu~", Divadi), Krt::kta, &["SAnta", "Samita"]);
+    assert_has_krdanta(&[], &d("pUrI~\\", Divadi), Krt::kta, &["pUrRa", "pUrita"]);
+    assert_has_krdanta(&[], &d("dasu~", Divadi), Krt::kta, &["dasta", "dasita"]);
+    assert_has_krdanta(&[], &d("spaSa~^", Bhvadi), Krt::kta, &["spazwa", "spaSita"]);
+    assert_has_krdanta(&[], &d("jYapa~", Curadi), Krt::kta, &["jYapta", "jYapita"]);
+    // TODO: cCanna (Cada~)
 }
 
 #[test]

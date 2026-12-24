@@ -19,6 +19,7 @@ use crate::args::Aupadeshika as Au;
 use crate::args::BaseKrt as K;
 use crate::args::Stri;
 use crate::args::Taddhita as D;
+use crate::args::{Artha, StriArtha};
 use crate::core::Rule::Varttika;
 use crate::core::Term;
 use crate::core::{Decision, Prakriya, Rule};
@@ -40,7 +41,13 @@ struct StriPrakriya<'a> {
 
 impl<'a> StriPrakriya<'a> {
     fn new(p: &'a mut Prakriya) -> Option<Self> {
-        let i_prati = p.find_last_where(|t| t.is_pratipadika() || t.is_taddhita() || t.is_krt())?;
+        let mut i_prati =
+            p.find_last_where(|t| t.is_pratipadika() || t.is_taddhita() || t.is_krt())?;
+        if p.has(i_prati, |t| t.is_krt() && t.is_empty()) {
+            // One of kvin or kvip which become empty. So
+            // takes the previous term.
+            i_prati -= 1;
+        }
         Some(Self {
             p,
             done: false,
@@ -156,7 +163,8 @@ pub fn run(p: &mut Prakriya) -> Option<()> {
 ///   so not when it merges with a root's final `A` (DA + vun -> DAkA); a short stem-final `a`
 ///   is no bar, since 6.4.48 deletes it (cikIrza + Rvul -> cikIrzikA);
 /// - stems on dIDI and vevI, with or without a sanAdi affix, are left alone (7.4.53 would interfere);
-/// - no sup -- not even an elided one, as inside a samAsa -- may come before the Ap (*asupaH*);
+/// - in a samAsa of subantas, no sup -- not even an elided one -- may come before the Ap
+///   (*asupaH*);
 /// - 7.3.45 blocks it for yad and tad (yakA, sakA);
 /// - an uNAdi affix is skipped: uNAdi stems are treated as underived prAtipadikas
 ///   (*uNAdayo 'vyutpannAni prAtipadikAni*), so izwakA (uNAdi 3.148) stays izwakA;
@@ -168,8 +176,10 @@ pub fn run(p: &mut Prakriya) -> Option<()> {
 /// the `a` has become `i` it no longer matches, so calling it again later is harmless.
 pub(crate) fn try_ittva_before_aap(p: &mut Prakriya) -> Option<()> {
     let i_ap = p.find_last_where(|t| t.is_aap_pratyaya())?;
-    if p.terms()[..i_ap].iter().any(|t| t.is_sup()) {
-        // asupaH
+    // asupaH: the Ap of a samAsa of subantas follows a sup (bahuparivrAjakA). An upasarga or an
+    // upapada also has a sup, but the Ap there follows the krdanta itself, so `i` applies
+    // (AKyAyikA, kumBakArikA).
+    if is_samasa_of_subantas(p) && p.terms()[..i_ap].iter().any(|t| t.is_sup()) {
         return None;
     }
     let i_k = p.find_prev_where(i_ap, |t| !t.is_empty())?;
@@ -238,6 +248,27 @@ pub(crate) fn try_ittva_before_aap(p: &mut Prakriya) -> Option<()> {
     Some(())
 }
 
+/// Whether the stem is a samAsa that was made from subantas. A krdanta with an upasarga or an
+/// upapada is not one.
+fn is_samasa_of_subantas(p: &Prakriya) -> bool {
+    [
+        PT::Avyayibhava,
+        PT::Bahuvrihi,
+        PT::Dvandva,
+        PT::Dvigu,
+        PT::Karmadharaya,
+        PT::Kevala,
+        PT::Samahara,
+        PT::Tatpurusha,
+    ]
+    .iter()
+    .any(|t| p.has_tag(*t))
+}
+
+/// Words that denote the first stage of life. Without an explicit artha, these may take *NIp* by
+/// 4.1.20 (*vayasi prathame*).
+const VAYASI_PRATHAME: &[&str] = &["kumAra", "kizora"];
+
 fn run_stri_pratyaya(p: &mut Prakriya) -> Option<()> {
     use Stri::*;
 
@@ -249,6 +280,13 @@ fn run_stri_pratyaya(p: &mut Prakriya) -> Option<()> {
     let i_prati = sp.i_prati;
     let last = sp.last();
 
+    // The base already has a strI-pratyaya, e.g. because it is a stryanta that is used as a base.
+    if sp.p.has(i_prati + 1, |t| {
+        matches!(t.morph, crate::core::Morph::Stri(_))
+    }) {
+        return None;
+    }
+
     // Not sure how to handle avyayas, but all of these seem out of scope.
     if last.is_avyaya() {
         return None;
@@ -259,8 +297,26 @@ fn run_stri_pratyaya(p: &mut Prakriya) -> Option<()> {
         return None;
     }
 
+    if sp.p.has_tag(PT::Dvigu) && sp.p.has_tag(PT::Samahara) {
+        // paYcavawI, trilokI, paYcamUlI, ...
+        //
+        // TODO: the rest of the pAtrAdi gana, which blocks this rule (paYcapAtram), and 4.1.22.
+        if last.has_antya('a') && !last.has_text_in(crate::samasa::PATRADI) {
+            sp.try_add("4.1.21", NIp);
+        }
+    } else if last.has_antya('a') {
+        if sp.p.has_artha(Artha::Stri(StriArtha::VayasiPrathame)) {
+            // kumArI, kizorI, ...
+            sp.try_add("4.1.20", NIp);
+        } else if sp.p.artha().is_none() && last.has_text_in(VAYASI_PRATHAME) {
+            // kumArI/kumArA, kizorI/kizorA, ...
+            sp.optional_try_add("4.1.20", NIp);
+        }
+    }
+
+    let last = sp.last();
     if !last.has_tag(T::Upasarjana) {
-        if (last.has_tag(T::wit) && last.has_antya('a') && !last.lakara.is_some())
+        if (last.has_tag(T::wit) && last.has_antya('a') && last.lakara.is_none())
             // The rule has "Qa" which indicates the class of Qa-pratyayas. For simplicity,
             // we enumerate them manually. But, we ignore the literal "Qa"-pratyaya because it's
             // always napumsaka.
@@ -269,7 +325,7 @@ fn run_stri_pratyaya(p: &mut Prakriya) -> Option<()> {
             // Include "ayac" which replaces "tayap" by 5.2.43.
             || last.is_any_taddhita(&[
                 D::aR, D::aY, D::dvayasac, D::daGnac, D::mAtrac, D::tayap, D::Wak, D::WaY])
-            || last.is(K::kaY) || last.is(K::kvarap)
+            || last.is(K::aR) || last.is(K::kaY) || last.is(K::kvarap)
         {
             sp.try_add("4.1.15", NIp);
         } else if last.is(D::yaY) {
@@ -354,8 +410,10 @@ fn run_stri_pratyaya(p: &mut Prakriya) -> Option<()> {
         // kartrI, daRqinI, ...
         sp.try_add("4.1.5", NIp);
     } else if last.has_tag_in(&[T::udit, T::fdit, T::xdit]) {
-        if last.is_dhatu() {
+        if last.is_dhatu() && !last.has_u_in(&["ancu~", "ancu~^"]) {
             sp.block(Varttika("4.1.6.1"));
+        } else if last.has_u_in(&["ancu~", "ancu~^"]) {
+            sp.try_add(Varttika("4.1.6.1"), NIp);
         } else {
             // BavatI, pacantI, ...
             sp.try_add("4.1.6", NIp);

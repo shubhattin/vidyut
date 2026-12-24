@@ -2,7 +2,7 @@
 use crate::args::Agama as A;
 use crate::args::Gana::*;
 use crate::args::Sup;
-use crate::args::{Namadhatu, Pratipadika, Sanadi};
+use crate::args::{BaseKrt, Dhatu, Krdanta, Krt, Namadhatu, Pratipadika, Sanadi};
 use crate::core::errors::*;
 use crate::core::operators as op;
 use crate::core::Tag as T;
@@ -54,6 +54,9 @@ impl<'a> SanadiPrakriya<'a> {
                 }
             };
 
+            if aupadeshika == "Ric" {
+                p.set(i_base, |t| t.save_pre_ni_text());
+            }
             p.insert_after(i_base, sanadi);
             func(p);
 
@@ -63,8 +66,9 @@ impl<'a> SanadiPrakriya<'a> {
         });
 
         let i_pratyaya = i_base + 1;
-        // Trigger 3.1.32 processing by adding Dhatu tag.
-        p.get_mut(i_pratyaya).unwrap().add_tag(T::Dhatu);
+        // sanAdyantA DAtavaH: the base with its sanadi pratyaya is a dhatu. Later rules (it-samjna,
+        // the anga rules) rely on the tag, so it is added at once.
+        p.run_at("3.1.32", i_pratyaya, |t| t.add_tag(T::Dhatu));
         it_samjna::run(p, i_pratyaya).expect("ok")
     }
 
@@ -103,7 +107,12 @@ impl<'a> SanadiPrakriya<'a> {
 ///
 /// 2. If `sanadi` is `None`, the function tries to add the first possible sanadi pratyaya and
 ///    does nothing if no such rule can be found. Examples: bAzpayate, muRqayati, ...
-fn try_add(p: &mut Prakriya, sanadi: &Option<Sanadi>, is_ardhadhatuka: bool) -> Option<()> {
+fn try_add(
+    p: &mut Prakriya,
+    sanadi: &Option<Sanadi>,
+    is_ardhadhatuka: bool,
+    requested: Option<Sanadi>,
+) -> Option<()> {
     use Sanadi::*;
 
     let i_last = p.terms().len() - 1;
@@ -256,7 +265,7 @@ fn try_add(p: &mut Prakriya, sanadi: &Option<Sanadi>, is_ardhadhatuka: bool) -> 
         }
     } else if (sup
         && base.has_text_in(&[
-            "satya", "pASa", "rUpa", "vIRA", "tUla", "Sloka", "senA", "loman", "tvaca", "varman",
+            "satya", "pASa", "rUpa", "vIRA", "tUla", "Sloka", "senA", "loma", "tvaca", "varma",
             "varRa", "cUrRa", "arTa", "veda",
         ]))
         || (base.has_gana(Curadi) && !base.has_tag(T::FlagNoNic))
@@ -267,7 +276,8 @@ fn try_add(p: &mut Prakriya, sanadi: &Option<Sanadi>, is_ardhadhatuka: bool) -> 
         let base = sp.p.get(i_base)?;
         if sup && base.has_text_in(&["satya", "arTa", "veda"]) {
             // satyApayati, arTApayati, vedApayati
-            op::insert_before(Varttika("3.1.25.1"), sp.p, i_base + 2, A::Apuk);
+            op::add_agama(Varttika("3.1.25.1"), sp.p, i_base, A::Apuk);
+            sp.p.set(i_base, |t| t.add_tag(T::FlagPratipadikaNoTiLopa));
         }
     } else if matches!(sanadi, Some(Ric)) {
         // kArayati, ...
@@ -285,7 +295,12 @@ fn try_add(p: &mut Prakriya, sanadi: &Option<Sanadi>, is_ardhadhatuka: bool) -> 
     } else if base.has_u_in(AYADAYA) {
         let mut can_add_pratyaya = true;
 
-        if is_ardhadhatuka {
+        if matches!(requested, Some(Sanadi::yaN) | Some(Sanadi::yaNluk)) {
+            // `yaN` (3.1.22) applies to the bare ekac dhatu (gup -> jogupyate), so the dhatu does
+            // not take its own pratyaya (`Aya`, ...) first.
+            can_add_pratyaya = false;
+        } else if is_ardhadhatuka || matches!(requested, Some(Sanadi::san)) {
+            // `san` is ardhadhatuka, so `Aya` etc. are optional before it (3.1.31).
             can_add_pratyaya = !sp.p.optionally("3.1.31", |rule, p| {
                 p.run_at(rule, i_base, |t| {
                     // TODO: not sure where to do this.
@@ -329,11 +344,44 @@ fn try_add(p: &mut Prakriya, sanadi: &Option<Sanadi>, is_ardhadhatuka: bool) -> 
     Some(())
 }
 
+/// Whether the krdanta base of a *nāmadhātu* can be built without the tripadi, which then runs on
+/// the whole word. This keeps 8.2.44 and the like asiddha for the rules that follow, e.g.
+/// `lU + ta` is still `lUta` when 7.4.33 gives `lUtI`, and only then becomes `lUnI`.
+///
+/// This is limited to `kta` and `ktavatu` of a simple dhatu with no upasarga, before `kyac`,
+/// `kyaN` or `kAmyac`. In general, the sanadi and anga rules expect the base to be one term, so
+/// other bases are still derived in full.
+fn can_defer_tripadi(namadhatu: &Namadhatu, krdanta: &Krdanta) -> bool {
+    let is_nistha = matches!(krdanta.krt(), Krt::Base(BaseKrt::kta | BaseKrt::ktavatu));
+    let is_simple = match krdanta.dhatu() {
+        Dhatu::Mula(m) => m.prefixes().is_empty() && m.sanadi().is_empty(),
+        Dhatu::Nama(_) => false,
+    };
+    let is_allowed_sanadi = matches!(
+        namadhatu.nama_sanadi(),
+        Some(Sanadi::kyac | Sanadi::kyaN | Sanadi::kAmyac)
+    );
+
+    is_nistha
+        && is_simple
+        && krdanta.upapada().is_none()
+        && krdanta.require().is_none()
+        && namadhatu.prefixes().is_empty()
+        && is_allowed_sanadi
+}
+
 /// Tries to create a *nāmadhātu* using the given arguments.
 pub fn try_create_namadhatu(p: &mut Prakriya, dhatu: &Namadhatu) -> Option<()> {
     match dhatu.pratipadika() {
         Pratipadika::Basic(basic) => {
             pratipadika_karya::add_basic(p, basic);
+        }
+        Pratipadika::Krdanta(krdanta) => {
+            if can_defer_tripadi(dhatu, krdanta) {
+                crate::ashtadhyayi::prepare_pratipadika(p, dhatu.pratipadika()).ok()?;
+            } else {
+                pratipadika_karya::add_krdanta(p, krdanta)?;
+            }
         }
         _ => panic!("Unsupported type for namadhatu"),
     }
@@ -343,18 +391,23 @@ pub fn try_create_namadhatu(p: &mut Prakriya, dhatu: &Namadhatu) -> Option<()> {
     su.add_tags(&[T::Vibhakti, T::V1, T::Luk]);
     p.push(su);
 
-    try_add(p, dhatu.nama_sanadi(), false);
+    try_add(p, dhatu.nama_sanadi(), false, None);
 
     Some(())
 }
 
-pub fn try_add_required(p: &mut Prakriya, is_ardhadhatuka: bool) {
-    try_add(p, &None, is_ardhadhatuka);
+/// Tries to add the *sanādi pratyaya* that the dhatu requires on its own (`san` for `gupa~\\`,
+/// `Aya` for `gupU~`, ...).
+///
+/// `requested` is the first *sanādi* that the caller asked for, if any. It affects dhatus whose
+/// own pratyaya (e.g. `Aya` of `gupU~`) must be decided before the requested one.
+pub fn try_add_required(p: &mut Prakriya, is_ardhadhatuka: bool, requested: Option<Sanadi>) {
+    try_add(p, &None, is_ardhadhatuka, requested);
 }
 
 /// Tries to add the given `sanadi`-pratyaya and returns an error if the addition failed.
 pub fn try_add_optional(p: &mut Prakriya, sanadi: Sanadi) -> Result<()> {
-    try_add(p, &Some(sanadi), false);
+    try_add(p, &Some(sanadi), false, None);
 
     // For now, raise errors only for yan and yan-luk, since these are the only two public values
     // that can fail.

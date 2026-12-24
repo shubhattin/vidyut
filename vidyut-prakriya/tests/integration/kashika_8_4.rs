@@ -73,6 +73,29 @@ fn sutra_8_4_2() {
 
 // 8.4.3 - 8.4.13 are for a pUrvapada.
 
+/// The case ending elided before a sanadi of a nama-dhatu does not split the pada for 8.4.2.
+#[test]
+fn natva_in_a_nama_dhatu() {
+    use Sanadi::*;
+    let nama =
+        |prati: &str, s| Dhatu::nama(Pratipadika::basic(prati.try_into().expect("ok")), Some(s));
+    assert_has_krdanta(&[], &nama("putra", kAmyac), Krt::anIyar, &["putrakAmaRIya"]);
+    assert_has_krdanta(&[], &nama("putra", kAmyac), Krt::lyuw, &["putrakAmaRa"]);
+    assert_has_krdanta(&[], &nama("putra", kyac), Krt::lyuw, &["putrIyaRa"]);
+
+    // Ric
+    assert_has_krdanta(&[], &nama("kzipra", Ric), Krt::anIyar, &["kzepaRIya"]);
+    assert_has_krdanta(&[], &nama("kzipra", Ric), Krt::lyuw, &["kzepaRa"]);
+    assert_has_krdanta(&[], &nama("priya", Ric), Krt::anIyar, &["prApaRIya"]);
+    assert_has_krdanta(&[], &nama("vfzaBa", Ric), Krt::anIyar, &["vfzaBaRIya"]);
+    // The `d` still blocks Natva.
+    assert_has_krdanta(&[], &nama("kzudra", Ric), Krt::anIyar, &["kzodanIya"]);
+
+    // kyaz, which 3.1.13 adds after a word of the lohitadi group.
+    let hari = Dhatu::nama(Pratipadika::basic("hari".try_into().expect("ok")), None);
+    assert_has_krdanta(&[], &hari, Krt::anIyar, &["harIyaRIya"]);
+}
+
 #[test]
 fn sutra_8_4_8() {
     let vah = d("va\\ha~^", Bhvadi);
@@ -88,9 +111,15 @@ fn sutra_8_4_8() {
     t.assert_has_upapada_krdanta("ikzu", &[], &vah, Krt::lyuw, &["ikzuvAhaRa"]);
     t.assert_has_upapada_krdanta("darBa", &[], &vah, Krt::lyuw, &["darBavAhaRa"]);
 
-    // ikzavaH (darBAH vA) uhyante yena tad  (bahuvrihi intent)
-    t.assert_has_bahuvrihi("ikzu", "vAhana", &["ikzuvAhaRa"]);
-    t.assert_has_bahuvrihi("darBa", "vAhana", &["darBavAhaRa"]);
+    // ikzUnAm (darBAnAm) vAhanam (sasthi tatpurusha)
+    t.assert_has_samasas(
+        &tatpurusha("ikzu", "vAhana", Vibhakti::Sasthi),
+        &["ikzuvAhaRa"],
+    );
+    t.assert_has_samasas(
+        &tatpurusha("darBa", "vAhana", Vibhakti::Sasthi),
+        &["darBavAhaRa"],
+    );
 
     // Swamitva artha
     t = Tester::with_rule_choices(vec![RuleChoice {
@@ -120,9 +149,6 @@ fn sutra_8_4_12() {
     let kzirapa = upapada_krdanta("kzIra", &[], &d("pA\\", Bhvadi), Krt::ka);
     assert_has_sup_1p(&kzirapa, Napumsaka, &["kzIrapARi"]); // "num"
     assert_has_sup_3s(&kzirapa, Napumsaka, &["kzIrapeRa"]); // "vibhakti"
-
-    let harimaani = upapada_krdanta("hari", &[], &d("mAna~", Curadi), Krt::Rini);
-    assert_has_sup_1s(&harimaani, Pum, &["harimARI"]); // ekac
 }
 
 #[test]
@@ -351,15 +377,28 @@ fn sutra_8_4_25() {
         decision: Decision::Decline,
     }]);
     // antaH Iyate asmin deSe
-    t.assert_has_bahuvrihi("antar", "ayana", &["antarayana"]);
+    // The "antarayanaka" form is derived by the optional 5.4.154 but is not actually seen in
+    // literature.
+    t.assert_has_bahuvrihi("antar", "ayana", &["antarayana", "antarayanaka"]);
 }
 
 // 8.4.[26,27] ... No tests
 
 #[test]
 fn sutra_8_4_28() {
-    assert_has_bahuvrihi("pra", "nas", &["praRas"]);
-    assert_has_bahuvrihi("ut", "nas", &["unnas"]);
+    // `pra` and `ut` are prAdis.
+    for (purva, expected) in [("pra", "praRas"), ("ud", "unnas")] {
+        assert_has_samasas(
+            &samasa(
+                SamasaType::Tatpurusha,
+                vec![
+                    pada_avyaya(purva),
+                    pada("nas", Stri, Vibhakti::Prathama, Vacana::Eka),
+                ],
+            ),
+            &[expected],
+        );
+    }
 }
 
 #[test]

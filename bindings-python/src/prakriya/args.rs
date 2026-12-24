@@ -436,6 +436,8 @@ pub enum PyKrt {
     se,
     /// -se
     sen,
+    /// -a (3.3.43). Listed last so that no other variant is renumbered.
+    Rac,
 }
 
 py_aupadeshika!(
@@ -450,7 +452,7 @@ py_aupadeshika!(
         qu, Ra, Ramul, Rini, Ryat, Ryuw, Rvi, Rvuc, Rvul, taveN, taven, tavE, tavya, tavyat, tumun,
         tfc, tfn, tosun, Takan, naN, najiN, nan, ni, manin, ya, yat, yuc, ra, ru, lyu, lyuw, vanip,
         varac, vic, viw, vuY, vun, zAkan, zwran, zvun, Sa, Satf, SaDyE, SaDyEn, SAnac, SAnan, se,
-        sen
+        sen, Rac
     ]
 );
 
@@ -1077,8 +1079,8 @@ pub enum PyUnadi {
     sara,
     /// -sika
     sikan,
-    /// -sTa
-    sTan,
+    /// -Ta
+    Tan,
     /// -sma
     sman,
     /// -sya
@@ -1110,7 +1112,7 @@ py_aupadeshika!(
         tfc, tfn, tnaR, tyuk, tra, tran, trin, trip, tvan, Tak, da, dan, Duk, na, nak, ni, nu, pa,
         pAsa, Pak, ban, Ba, Ban, mak, madik, man, mani, maniR, manin, mi, min, muk, ya, yak, yat,
         yatuc, yuk, yuc, yun, ra, rak, ran, ru, lak, va, vaR, van, vanip, varaw, valaY, vAlac,
-        vAlan, vin, vun, Sak, Sun, SvaR, zivan, zwran, zvarac, sa, san, sara, sikan, sTan, sman,
+        vAlan, vin, vun, Sak, Sun, SvaR, zivan, zwran, zvarac, sa, san, sara, sikan, Tan, sman,
         sya, syan
     ]
 );
@@ -1216,6 +1218,8 @@ pub enum PyTaddhita {
     cPaY,
     /// --
     cvi,
+    /// -A
+    qAc,
     /// -Iya
     Ca,
     /// -Iya
@@ -1402,6 +1406,8 @@ pub enum PyTaddhita {
     yan,
     /// -yu
     yus,
+    /// -ura
+    urac,
     /// -ra
     ra,
     /// -rUpa
@@ -1412,6 +1418,8 @@ pub enum PyTaddhita {
     rUpya,
     /// -la
     lac,
+    /// -va
+    va,
     /// -vat
     vati,
     /// -vat
@@ -1444,6 +1452,8 @@ pub enum PyTaddhita {
     Sas,
     /// -za
     za,
+    ///
+    zac,
     /// -ka
     zkan,
     /// -tara
@@ -1472,6 +1482,10 @@ pub enum PyTaddhita {
     snaY,
     /// -ha
     ha,
+    /// -a (5.2.45). Listed last so that no other variant is renumbered.
+    qa,
+    /// -tama (5.2.56).
+    tamaw,
 }
 
 py_aupadeshika!(
@@ -1481,15 +1495,15 @@ py_aupadeshika!(
         a, akac, ac, aWac, aR, aY, at, atasuc, anic, ap, asic, astAti, Akinic, Arak, iY, itac,
         inac, ini, imanic, ila, ilac, izWan, Ikak, Ikan, Iyasun, eRya, Erak, ka, kak, kawac, kan,
         kap, kalpap, kftvasuc, kuwArac, kuRap, Ka, KaY, Ga, Gac, Gan, Gas, caRap, caraw, cuYcup,
-        cPaY, cvi, Ca, CaR, Cas, jAtIyar, jAhac, Ya, YiWa, Yya, YyaN, Yyaw, wac, waq, wiWan, wIwac,
-        weRyaR, wyaR, wyu, wyul, wlaY, Wak, Wac, WaY, Wan, Wap, qaw, qati, qatarac, qatamac, qupac,
-        qmatup, qyaR, qvalac, qvun, Qak, QakaY, Qa, QaY, Qinuk, Qrak, Ra, Rini, Rya, tamap, tayap,
-        tarap, tal, tasi, tasil, ti, tikan, tIya, tyak, tyakan, tyap, tyu, tyul, tral, trA, tva,
-        Tamu, Tyan, TAl, daGnac, dA, dAnIm, deSya, deSIyar, dvayasac, DA, na, naY, nAwac, Pak, PaY,
-        PiY, bahuc, biqac, birIsac, Baktal, Brawac, ma, matup, map, mayaw, mAtrac, pASap, piwac,
-        ya, yak, yaY, yat, yan, yus, ra, rUpap, rhil, rUpya, lac, vati, vatup, vaya, valac, vini,
-        viDal, vuk, vuY, vun, vyat, vyan, Sa, SaNkawac, SAlac, Sas, za, zkan, zwarac, zWac, zWan,
-        zWal, zPak, zyaN, zyaY, sa, sna, sAti, suc, snaY, ha
+        cPaY, cvi, qAc, Ca, CaR, Cas, jAtIyar, jAhac, Ya, YiWa, Yya, YyaN, Yyaw, wac, waq, wiWan,
+        wIwac, weRyaR, wyaR, wyu, wyul, wlaY, Wak, Wac, WaY, Wan, Wap, qaw, qati, qatarac, qatamac,
+        qupac, qmatup, qyaR, qvalac, qvun, Qak, QakaY, Qa, QaY, Qinuk, Qrak, Ra, Rini, Rya, tamap,
+        tayap, tarap, tal, tasi, tasil, ti, tikan, tIya, tyak, tyakan, tyap, tyu, tyul, tral, trA,
+        tva, Tamu, Tyan, TAl, daGnac, dA, dAnIm, deSya, deSIyar, dvayasac, DA, na, naY, nAwac, Pak,
+        PaY, PiY, bahuc, biqac, birIsac, Baktal, Brawac, ma, matup, map, mayaw, mAtrac, pASap,
+        piwac, ya, yak, yaY, yat, yan, yus, urac, ra, rUpap, rhil, rUpya, lac, va, vati, vatup,
+        vaya, valac, vini, viDal, vuk, vuY, vun, vyat, vyan, Sa, SaNkawac, SAlac, Sas, za, zac,
+        zkan, zwarac, zWac, zWan, zWal, zPak, zyaN, zyaY, sa, sna, sAti, suc, snaY, ha, qa, tamaw
     ]
 );
 
@@ -1941,7 +1955,7 @@ impl PyPratipadika {
         prayoga: Option<PyPrayoga>,
         lakara: Option<PyLakara>,
         upapada: Option<String>,
-    ) -> Self {
+    ) -> PyResult<Self> {
         let krt = match krt {
             PyKrtOrUnadi::Krt(k) => RustKrt::Base(k.into()),
             PyKrtOrUnadi::Unadi(unadi) => RustKrt::Unadi(unadi.into()),
@@ -1954,19 +1968,36 @@ impl PyPratipadika {
             builder = builder.lakara(lakara.into());
         }
         if let Some(upapada) = upapada {
-            if let Ok(s) = Slp1String::from(upapada) {
-                let sub = Subanta::new(
-                    Pratipadika::basic(s),
-                    Linga::Pum,
-                    Vibhakti::Prathama,
-                    Vacana::Eka,
-                );
-                builder = builder.upapada(sub);
-            }
+            let s = match Slp1String::from(upapada.clone()) {
+                Ok(s) => s,
+                Err(_) => {
+                    return Err(PyValueError::new_err(format!(
+                        "{upapada} must be an SLP1 string."
+                    )))
+                }
+            };
+            let sub = Subanta::new(
+                Pratipadika::basic(s),
+                Linga::Pum,
+                Vibhakti::Prathama,
+                Vacana::Eka,
+            );
+            builder = builder.upapada(sub);
         }
         let krdanta = builder.build().expect("Missing required field");
-        Self {
+        Ok(Self {
             pratipadika: Pratipadika::Krdanta(krdanta.into()),
+            text: "".to_string(),
+        })
+    }
+
+    /// Create a new pratipadika that is a stryanta, i.e. `pratipadika` with its
+    /// *strI-pratyaya*.
+    #[staticmethod]
+    pub fn stryanta(pratipadika: PyPratipadika) -> Self {
+        let stryanta = Stryanta::new(pratipadika.pratipadika);
+        Self {
+            pratipadika: Pratipadika::Stryanta(stryanta.into()),
             text: "".to_string(),
         }
     }

@@ -119,9 +119,9 @@ pub fn create_dhatu(aupadeshika: impl AsRef<str>, gana: Gana, number: u16) -> Re
 impl Dhatupatha {
     /// Loads a dhatupatha from a TSV file.
     ///
-    /// This function expects a TSV with headers and at least two columns. The first column is a
-    /// short numeric code associated with the dhatu (e.g. `"01.0001"`), and the second column is
-    /// the upadesha (e.g. `"BU"`).
+    /// This function expects a TSV with headers and at least three columns. The first column is a
+    /// short numeric code associated with the dhatu (e.g. `"01.0001"`), the second column is the
+    /// upadesha (e.g. `"BU"`), and the third column is the dhatu's meaning (e.g. `"sattAyAm"`).
     ///
     /// # Example
     ///
@@ -135,6 +135,33 @@ impl Dhatupatha {
     pub fn from_path(path: impl AsRef<Path>) -> Result<Self> {
         let content = std::fs::read_to_string(path)?;
         Self::from_text(&content)
+    }
+
+    /// Loads a dhatupatha from a TSV file and merges in the dhatus from a second TSV file, such as
+    /// `data/extra-dhatus.tsv`.
+    ///
+    /// Both files use the format described in [`Dhatupatha::from_path`]. To keep lookups by code
+    /// unambiguous, the codes in `extras_path` should not collide with those in `path` (e.g. use
+    /// high numbers within the same gana, like `01.2000`) and should fall outside the antargana
+    /// ranges of the base file.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// # use vidyut_prakriya::Error;
+    /// # use vidyut_prakriya::dhatupatha::Dhatupatha;
+    /// let d = Dhatupatha::from_path_with_extras("dhatupatha.tsv", "extra-dhatus.tsv")?;
+    /// assert!(d.get("01.2000").is_some());
+    /// # Ok::<(), Error>(())
+    /// ```
+    pub fn from_path_with_extras(
+        path: impl AsRef<Path>,
+        extras_path: impl AsRef<Path>,
+    ) -> Result<Self> {
+        let mut ret = Self::from_path(path)?;
+        ret.0.extend(Self::from_path(extras_path)?.0);
+        ret.0.sort_by(|x, y| x.code.cmp(&y.code));
+        Ok(ret)
     }
 
     /// Loads a dhatupatha from a TSV string.
@@ -153,7 +180,8 @@ impl Dhatupatha {
     /// ```
     pub fn from_text(csv: &str) -> Result<Self> {
         let mut dhatus = Vec::new();
-        for (i, line) in csv.split('\n').enumerate() {
+        // `lines` also drops the `\r` of a CRLF file, such as a Windows checkout.
+        for (i, line) in csv.lines().enumerate() {
             // Skip header.
             if i == 0 || line.is_empty() {
                 continue;
@@ -178,8 +206,15 @@ impl Dhatupatha {
                 continue;
             }
 
-            let entry = Entry::parse(code, aupadeshika, artha)?;
-            dhatus.push(entry);
+            // Skip (with a warning) entries whose upadeśa contains characters
+            // outside vidyut's accepted SLP1 set (e.g. the Vedic retroflex
+            // flap `L`/`ḻ`). The rest of the file still loads.
+            match Entry::parse(code, aupadeshika, artha) {
+                Ok(entry) => dhatus.push(entry),
+                Err(e) => {
+                    eprintln!("dhatupatha: skipping entry {code} ({aupadeshika}): {e}");
+                }
+            }
         }
 
         dhatus.sort_by(|x, y| x.code.cmp(&y.code));
@@ -187,6 +222,9 @@ impl Dhatupatha {
     }
 
     /// Gets the dhatu with the given code.
+    ///
+    /// This method returns the [`Dhatu`] itself rather than its full [`Entry`]. To access
+    /// Dhatupatha metadata such as the entry's meaning, use [`Dhatupatha::iter`].
     pub fn get(&self, code: &str) -> Option<&Dhatu> {
         match self.0.binary_search_by_key(&code, |d| &d.code) {
             Ok(i) => Some(&self.0.get(i)?.dhatu),
@@ -194,7 +232,18 @@ impl Dhatupatha {
         }
     }
 
-    /// Returns an iterator over all dhatus in the Dhatupatha.
+    /// Returns an iterator over all entries in the Dhatupatha.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use vidyut_prakriya::Error;
+    /// # use vidyut_prakriya::dhatupatha::Dhatupatha;
+    /// let d = Dhatupatha::from_text("code\tdhatu\tartha\n01.0001\tBU\tsattAyAm")?;
+    /// let entry = d.iter().find(|e| e.code() == "01.0001").expect("entry");
+    /// assert_eq!(entry.artha(), "sattAyAm");
+    /// # Ok::<(), Error>(())
+    /// ```
     pub fn iter(&self) -> std::slice::Iter<Entry> {
         self.0.iter()
     }
@@ -249,6 +298,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn from_text_accepts_crlf() {
+        let lf = "code\tdhatu\tartha\n01.0001\tBU\tsattAyAm\n01.0002\teDa~\\\tvfdDO\n";
+        let crlf = lf.replace('\n', "\r\n");
+
+        let d = Dhatupatha::from_text(&crlf).unwrap();
+        let entries: Vec<_> = d.iter().collect();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].artha(), "sattAyAm");
+        assert_eq!(entries[1].artha(), "vfdDO");
+
+        // Same result as the LF version.
+        let d_lf = Dhatupatha::from_text(lf).unwrap();
+        let arthas = |d: &Dhatupatha| d.iter().map(|e| e.artha().to_string()).collect::<Vec<_>>();
+        assert_eq!(arthas(&d), arthas(&d_lf));
+    }
+
+    #[test]
     fn create_dhatu_basic() {
         let dhatu = create_dhatu("BU", Gana::Bhvadi, 1).unwrap();
         assert_eq!(dhatu.aupadeshika().unwrap(), "BU");
@@ -282,5 +348,40 @@ mod tests {
         assert_eq!(dhatu.gana().expect("ok"), Gana::Curadi);
         assert_eq!(dhatu.prefixes(), &vec!["AN"]);
         assert!(dhatu.sanadi().is_empty());
+    }
+
+    /// Writes a base dhatupatha and a sibling `extra-dhatus.tsv` into a fresh directory.
+    fn write_base_and_extras(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("vidyut-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let base = dir.join("dhatupatha.tsv");
+        let extras = dir.join("extra-dhatus.tsv");
+        std::fs::write(&base, "code\tdhatu\tartha\n01.0001\tBU\tsattAyAm\n").unwrap();
+        std::fs::write(&extras, "code\tdhatu\tartha\n01.2000\tDrA\tgatO\n").unwrap();
+        (base, extras)
+    }
+
+    #[test]
+    fn from_path_ignores_sibling_extras() {
+        let (base, _) = write_base_and_extras("from-path");
+        let d = Dhatupatha::from_path(&base).unwrap();
+        std::fs::remove_dir_all(base.parent().unwrap()).unwrap();
+
+        assert!(d.get("01.0001").is_some());
+        assert!(d.get("01.2000").is_none());
+        assert_eq!(d.iter().count(), 1);
+    }
+
+    #[test]
+    fn from_path_with_extras_merges_both_files() {
+        let (base, extras) = write_base_and_extras("with-extras");
+        // Pass the files in reverse order to check that entries are sorted by code.
+        let d = Dhatupatha::from_path_with_extras(&extras, &base).unwrap();
+        std::fs::remove_dir_all(base.parent().unwrap()).unwrap();
+
+        let codes: Vec<_> = d.iter().map(|e| e.code()).collect();
+        assert_eq!(codes, vec!["01.0001", "01.2000"]);
+        assert!(d.get("01.2000").is_some());
     }
 }
