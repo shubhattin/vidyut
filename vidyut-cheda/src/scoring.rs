@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::Path;
-use vidyut_kosha::entries::PadaEntry;
-use vidyut_prakriya::args::{Linga, Pada, Purusha, Vacana, Vibhakti};
+use vidyut_kosha::entries::{PadaEntry, PratipadikaEntry};
+use vidyut_prakriya::args::{Dhatu, Gana, Linga, Pada, Purusha, Sanadi, Vacana, Vibhakti};
 
 #[derive(Copy, Clone, Debug, Eq, Hash, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub enum POSTag {
@@ -99,6 +99,60 @@ pub struct Model {
     lemma_log_p_unknown: f32,
 }
 
+/// Returns the lemma that the training data uses for `entry`, or `None` if it has no such lemma.
+///
+/// The training data files a causative or a curadi verb under its root (`kArayati` is `kf`, and
+/// `mokzayati` is `mokz`), but the kosha's lemma ends in `Ric` (`kAri`, `mokzi`). That lemma is
+/// either unknown to the model or an unrelated word: `akzi` (`akz` + `Ric`) is not "eye."
+///
+/// The krdantas of these verbs count as unknown. Most of them are very short (`mah` + `Ric` +
+/// `kvip`), and the frequency of their root would make them too likely.
+fn training_lemma<'a>(entry: &'a PadaEntry) -> Option<&'a str> {
+    let lemma = entry.lemma()?;
+    let has_ric = |dhatu: &Dhatu| match dhatu {
+        Dhatu::Mula(m) => match m.sanadi().last() {
+            Some(s) => *s == Sanadi::Ric,
+            None => m.gana() == Gana::Curadi,
+        },
+        _ => false,
+    };
+    match entry {
+        PadaEntry::Tinanta(t) => match lemma.strip_suffix('i') {
+            Some(root) if has_ric(t.dhatu()) => Some(causative_root(root)),
+            _ => Some(lemma),
+        },
+        PadaEntry::Subanta(s) => match s.pratipadika_entry() {
+            PratipadikaEntry::Krdanta(k) if has_ric(k.dhatu()) => None,
+            _ => Some(lemma),
+        },
+    }
+}
+
+/// Undoes the guna or vrddhi of a root before `Ric`.
+///
+/// These are the same roots as in `standardize_lemma` in `vidyut-data`, which prepares the training
+/// data. It keeps the strengthened form of any other root.
+fn causative_root(root: &str) -> &str {
+    match root {
+        "BAv" => "BU",
+        "niyoj" => "niyuj",
+        "moh" => "muh",
+        "vimoh" => "vimuh",
+        "vart" => "vft",
+        "udvart" => "udvft",
+        "pravart" => "pravft",
+        "anuvart" => "anuvft",
+        "kAr" => "kf",
+        "DAr" => "Df",
+        "upaDAr" => "upaDf",
+        "vidAr" => "vidF",
+        "boD" => "buD",
+        "kled" => "klid",
+        "samBAv" => "samBU",
+        _ => root,
+    }
+}
+
 /// Calculates the log probability given some numerator and denominator.
 fn log_prob(num: f64, denom: f64) -> f32 {
     (num.log10() - denom.log10()) as f32
@@ -184,11 +238,8 @@ impl Model {
             let maybe_lemma_log_prob = {
                 let pada = last.data();
                 let state: State = pada.into();
-                let lemma = match pada {
-                    Some(p) => p.lemma().unwrap_or(""),
-                    None => "",
-                };
-                self.lemma_log_probability(lemma, state.pos_tag())
+                let lemma = pada.as_ref().and_then(training_lemma);
+                lemma.and_then(|text| self.lemma_log_probability(text, state.pos_tag()))
             };
 
             let lemma_log_prob = match maybe_lemma_log_prob {
@@ -376,6 +427,61 @@ mod tests {
         let ca_entry = PratipadikaEntry::Basic(BasicPratipadikaEntry::new(&ca, &[]));
         let ca_pada = Some(PadaEntry::Subanta(SubantaEntry::avyaya(ca_entry)));
         assert_eq!(State::from(&ca_pada), State::Avyaya);
+    }
+
+    #[test]
+    fn test_training_lemma() {
+        use vidyut_kosha::entries::{
+            DhatuEntry, DhatuMeta, KrdantaEntry, SubantaEntry, TinantaEntry,
+        };
+        use vidyut_prakriya::args::{BaseKrt, Krt, Lakara, Prayoga, Slp1String};
+
+        let dhatu = |text: &str, gana, sanadi: &[Sanadi]| {
+            Dhatu::mula(Slp1String::from(text).unwrap(), gana).with_sanadi(sanadi)
+        };
+        // (dhatu, clean text, lemma of its tinantas, lemma of its krdantas)
+        let cases = [
+            (dhatu("kf", Gana::Tanadi, &[]), "kf", Some("kf"), Some("kf")),
+            (
+                dhatu("kf", Gana::Tanadi, &[Sanadi::Ric]),
+                "kAri",
+                Some("kf"),
+                None,
+            ),
+            (
+                dhatu("mokza", Gana::Curadi, &[]),
+                "mokzi",
+                Some("mokz"),
+                None,
+            ),
+            // Not from `Ric`.
+            (dhatu("vI", Gana::Adadi, &[]), "vi", Some("vi"), Some("vi")),
+        ];
+        for (dhatu, text, tin_lemma, krt_lemma) in cases {
+            let meta = DhatuMeta::builder()
+                .clean_text(text.to_string())
+                .build()
+                .unwrap();
+            let entry = DhatuEntry::new(&dhatu).with_meta(&meta);
+
+            let tinanta = PadaEntry::Tinanta(TinantaEntry::new(
+                entry.clone(),
+                Prayoga::Kartari,
+                Lakara::Lrt,
+                Purusha::Prathama,
+                Vacana::Eka,
+            ));
+            assert_eq!(training_lemma(&tinanta), tin_lemma, "{text}");
+
+            let krdanta = KrdantaEntry::new(entry, Krt::Base(BaseKrt::kta), None, None);
+            let subanta = PadaEntry::Subanta(SubantaEntry::new(
+                PratipadikaEntry::Krdanta(krdanta),
+                Linga::Pum,
+                Vibhakti::Prathama,
+                Vacana::Eka,
+            ));
+            assert_eq!(training_lemma(&subanta), krt_lemma, "{text}");
+        }
     }
 
     #[test]
