@@ -1,4 +1,5 @@
 use tempfile::tempdir;
+use vidyut_kosha::entries::SubantaEntry;
 use vidyut_kosha::packing::PackedEntry;
 use vidyut_kosha::Builder;
 use vidyut_kosha::Kosha;
@@ -92,6 +93,47 @@ fn test_repro_bug_1_prefix_with_final_output() -> Result<(), Box<dyn std::error:
         kosha.contains_key("agnim"),
         "'agnim' should be found via its prefix"
     );
+
+    Ok(())
+}
+
+/// `contains_key` must agree with `get_all` if a key is both a prefix and a complete word.
+#[test]
+fn test_prefix_with_duplicate_that_is_a_word() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let mut builder = Builder::new(dir.path())?;
+
+    let agni = Pratipadika::basic(Slp1String::from("agni")?);
+    let agni_e = vidyut_kosha::entries::PratipadikaEntry::try_from(&agni)?;
+    let padas = vec![
+        (
+            "agnim".to_string(),
+            Linga::Pum,
+            Vibhakti::Dvitiya,
+            Vacana::Eka,
+        ),
+        (
+            "agninA".to_string(),
+            Linga::Pum,
+            Vibhakti::Trtiya,
+            Vacana::Eka,
+        ),
+    ];
+    let (prefix, packed_prefix) = builder.register_subanta_paradigm(&agni_e, &padas)?;
+    assert_eq!(prefix, "agni");
+
+    let word = SubantaEntry::new(agni_e, Linga::Napumsaka, Vibhakti::Prathama, Vacana::Eka);
+
+    // The prefix comes first, so the word is stored as its duplicate.
+    builder.insert_packed(&prefix, &packed_prefix)?;
+    builder.insert("agni", &word.into())?;
+    builder.finish()?;
+
+    let kosha = Kosha::new(dir.path())?;
+    assert_eq!(kosha.get_all("agni").len(), 1);
+    assert!(kosha.contains_key("agni"));
+    assert!(kosha.contains_key("agnim"));
+    assert!(!kosha.contains_key("agn"));
 
     Ok(())
 }

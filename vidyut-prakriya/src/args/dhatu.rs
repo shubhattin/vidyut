@@ -270,7 +270,11 @@ pub struct Muladhatu {
     sanadi: Vec<Sanadi>,
     prefixes: Vec<String>,
     /// The index in `prefixes` and the kind of each prefix that has a `GatiKind`.
+    // Data serialized before `gatis` and `artha` were added must still be readable. This includes
+    // released `vidyut-kosha` data.
+    #[cfg_attr(feature = "serde", serde(default))]
     gatis: Vec<(usize, GatiKind)>,
+    #[cfg_attr(feature = "serde", serde(default))]
     artha: Option<DhatuArtha>,
 }
 

@@ -248,6 +248,11 @@ impl Kosha {
             if !packed.is_prefix() {
                 return true;
             }
+
+            // Even if the first entry is a prefix, its duplicates might be complete words.
+            let mut duplicates = Vec::new();
+            self.add_pada_duplicates(node, out, fst, &mut duplicates);
+            return !duplicates.is_empty();
         }
         false
     }

@@ -22,6 +22,7 @@ pub struct DhatuEntry<'a> {
 /// We store metadata in its own `struct` so that we avoid bloating `DhatuEntry` and the objects
 /// that use `DhatuEntry`, such as `PratipadikaEntry` and `PadaEntry`.
 #[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[serde(from = "Vec<Option<String>>")]
 pub struct DhatuMeta {
     pub(crate) clean_text: String,
     pub(crate) code: Option<String>,
@@ -31,6 +32,29 @@ pub struct DhatuMeta {
     pub(crate) karmatva: Option<String>,
     pub(crate) ittva: Option<String>,
     pub(crate) pada: Option<String>,
+}
+
+impl From<Vec<Option<String>>> for DhatuMeta {
+    /// Reads the fields of a `DhatuMeta` in the order they are declared.
+    ///
+    /// `registry.msgpack` stores structs as arrays without field names. Data created before `code`
+    /// was added (e.g. the py-0.4.0 release) has one field less, so we use the array's length to
+    /// tell the two formats apart.
+    fn from(fields: Vec<Option<String>>) -> Self {
+        let has_code = fields.len() >= 8;
+        let mut fields = fields.into_iter();
+        let mut next = || fields.next().flatten();
+        Self {
+            clean_text: next().unwrap_or_default(),
+            code: if has_code { next() } else { None },
+            artha_sa: next(),
+            artha_hi: next(),
+            artha_en: next(),
+            karmatva: next(),
+            ittva: next(),
+            pada: next(),
+        }
+    }
 }
 
 /// A builder for a `DhatuEntry`.
@@ -231,8 +255,8 @@ impl DhatuMetaBuilder {
     }
 
     /// (Optional) Sets the karmatva.
-    pub fn karmatva(mut self, artha: String) -> Self {
-        self.artha_hi = Some(artha);
+    pub fn karmatva(mut self, karmatva: String) -> Self {
+        self.karmatva = Some(karmatva);
         self
     }
 
@@ -684,6 +708,82 @@ mod tests {
 
     fn safe(s: &str) -> Slp1String {
         Slp1String::from(s).expect("ok")
+    }
+
+    #[test]
+    fn dhatu_meta_builder_sets_each_field() {
+        let meta = DhatuMeta::builder()
+            .clean_text("gam".to_string())
+            .code("01.1137".to_string())
+            .artha_sa("sa".to_string())
+            .artha_hi("hi".to_string())
+            .artha_en("en".to_string())
+            .karmatva("karmatva".to_string())
+            .ittva("ittva".to_string())
+            .pada("pada".to_string())
+            .build()
+            .expect("ok");
+        let s = |x: &str| Some(x.to_string());
+        let expected = DhatuMeta {
+            clean_text: "gam".to_string(),
+            code: s("01.1137"),
+            artha_sa: s("sa"),
+            artha_hi: s("hi"),
+            artha_en: s("en"),
+            karmatva: s("karmatva"),
+            ittva: s("ittva"),
+            pada: s("pada"),
+        };
+        assert_eq!(meta, expected);
+
+        // Current format.
+        let bytes = rmp_serde::to_vec(&expected).expect("ok");
+        let actual: DhatuMeta = rmp_serde::from_slice(&bytes).expect("ok");
+        assert_eq!(actual, expected);
+
+        // Old format, without `code`.
+        let old = ("gam", "sa", "hi", "en", "karmatva", "ittva", "pada");
+        let bytes = rmp_serde::to_vec(&old).expect("ok");
+        let actual: DhatuMeta = rmp_serde::from_slice(&bytes).expect("ok");
+        assert_eq!(
+            actual,
+            DhatuMeta {
+                code: None,
+                ..expected
+            }
+        );
+    }
+
+    #[test]
+    fn dhatu_reads_old_format() {
+        // Old format, without `gatis` and `artha`.
+        #[derive(Serialize)]
+        struct OldMuladhatu {
+            aupadeshika: String,
+            gana: Gana,
+            antargana: Option<Antargana>,
+            sanadi: Vec<Sanadi>,
+            prefixes: Vec<String>,
+        }
+        #[derive(Serialize)]
+        enum OldDhatu {
+            Mula(OldMuladhatu),
+        }
+
+        let old = OldDhatu::Mula(OldMuladhatu {
+            aupadeshika: "ga\\mx~".to_string(),
+            gana: Gana::Bhvadi,
+            antargana: None,
+            sanadi: vec![Sanadi::Ric],
+            prefixes: vec!["AN".to_string()],
+        });
+        let bytes = rmp_serde::to_vec(&old).expect("ok");
+        let actual: Dhatu = rmp_serde::from_slice(&bytes).expect("ok");
+
+        let expected = Dhatu::mula(safe("ga\\mx~"), Gana::Bhvadi)
+            .with_prefixes(&["AN"])
+            .with_sanadi(&[Sanadi::Ric]);
+        assert_eq!(actual, expected);
     }
 
     #[test]
