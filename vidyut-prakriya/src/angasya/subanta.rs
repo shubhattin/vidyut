@@ -913,6 +913,10 @@ pub fn run_before_stritva(p: &mut Prakriya) -> Option<()> {
                 //
                 // 7.1.55 is later than 7.1.54 and so wins for a short zaw-stem such as `kati`.
                 op::add_agama("7.1.55", p, i_v, A::nuw);
+            } else if ends_in_asthi_adi(anga.last()) {
+                // daDnAm, akzRAm, ...
+                //
+                // 7.1.75 is later than 7.1.54 and applies before a vowel, so there is no num-Agama.
             } else if anga.is_hrasva() || anga.has_tag(T::Nadi) || anga.last().is_aap_pratyaya() {
                 // vfkzARAm, ...
                 op::add_agama("7.1.54", p, i_v, A::nuw);
@@ -923,6 +927,11 @@ pub fn run_before_stritva(p: &mut Prakriya) -> Option<()> {
     try_anga_adesha_before_vibhakti_changes(p, i_anga, i_v);
 
     Some(())
+}
+
+/// Returns whether `anga` ends in one of the four stems that take an `anaN`-Adeza by 7.1.75.
+fn ends_in_asthi_adi(anga: &Term) -> bool {
+    anga.has_text_in(&["asTi", "daDi", "sakTi", "akzi"])
 }
 
 /// Applies various rules before the "bhasya" section in 6.4.
@@ -944,8 +953,10 @@ fn run_before_bhasya(p: &mut Prakriya) -> Option<()> {
 
     let anga = p.get(i_anga)?;
     let sup = p.get(i_next)?;
-    if anga.has_text_in(&["asTi", "daDi", "sakTi", "akzi"])
+    if ends_in_asthi_adi(anga)
         && sup.has_tag_in(&[T::V3, T::V4, T::V5, T::V6, T::V7])
+        // `aci` continues from 7.1.73, so there is no change in daDiByAm, daDizu, etc.
+        && sup.has_adi(AC)
     {
         // Must run before num-Agama. Order is:
         // - an-Adeza

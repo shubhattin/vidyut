@@ -1021,6 +1021,12 @@ fn sutra_6_1_109() {
 }
 
 #[test]
+fn sutra_6_1_109_plain_padas() {
+    assert_has_sandhi("agne", "atra", &["agne tra"]);
+    assert_has_sandhi("vizRo", "atra", &["vizRo tra"]);
+}
+
+#[test]
 fn sutra_6_1_110() {
     assert_has_sup_5s("agni", Pum, &["agneH"]);
     assert_has_sup_5s("vAyu", Pum, &["vAyoH"]);
@@ -1147,6 +1153,37 @@ fn sutra_6_1_125() {
     assert_has_vakya(&male, &iti, &["mAle iti"]);
 
     // TODO: pluta and others
+}
+
+#[test]
+fn sutra_6_1_132() {
+    let esha = sup_1s("ezaH", "etad", Pum);
+    let sa = sup_1s("saH", "tad", Pum);
+    let dadati = Pada::from_text("dadAti");
+    assert_has_vakya(&esha, &dadati, &["eza dadAti"]);
+    assert_has_vakya(&sa, &dadati, &["sa dadAti"]);
+
+    assert_has_sandhi("sas", "gacCati", &["sa gacCati"]);
+    assert_has_sandhi("ezas", "rAmaH", &["eza rAmaH"]);
+    assert_has_sandhi("sas", "Sete", &["sa Sete"]);
+
+    // etattadoH?
+    assert_has_sandhi("yas", "dadAti", &["yo dadAti"]);
+    let rasa = sup_1s("rasaH", "rasa", Pum);
+    assert_has_vakya(&rasa, &dadati, &["raso dadAti"]);
+
+    // akoH?
+    assert_has_sandhi("ezakas", "dadAti", &["ezako dadAti"]);
+    assert_has_sandhi("sakas", "dadAti", &["sako dadAti"]);
+
+    // anaYsamAse?
+    assert_has_sandhi("anezas", "dadAti", &["anezo dadAti"]);
+    assert_has_sandhi("asas", "dadAti", &["aso dadAti"]);
+
+    // hali?
+    assert_has_sandhi("ezas", "atra", &["ezo tra"]);
+    assert_has_sandhi("sas", "atra", &["so tra"]);
+    assert_has_sandhi("sas", "eva", &["sa eva"]);
 }
 
 #[test]

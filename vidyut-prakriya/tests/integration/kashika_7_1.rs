@@ -791,6 +791,34 @@ fn sutra_7_1_75() {
     assert_has_sup_4s("sakTi", Pum, &["sakTne"]);
     assert_has_sup_3s("akzi", Pum, &["akzRA"]);
     assert_has_sup_4s("akzi", Pum, &["akzRe"]);
+
+    assert_has_sup_5s("daDi", Napumsaka, &["daDnaH"]);
+    assert_has_sup_6d("daDi", Napumsaka, &["daDnoH"]);
+    assert_has_sup_6p("daDi", Napumsaka, &["daDnAm"]);
+    assert_has_sup_6p("akzi", Napumsaka, &["akzRAm"]);
+    assert_has_sup_7s("daDi", Napumsaka, &["daDni", "daDani"]);
+
+    // tftIyAdizu?
+    assert_has_sup_1d("asTi", Napumsaka, &["asTinI"]);
+    assert_has_sup_1d("daDi", Napumsaka, &["daDinI"]);
+}
+
+#[test]
+fn sutra_7_1_75_only_before_vowels() {
+    // aci?
+    assert_has_sup_3d("asTi", Napumsaka, &["asTiByAm"]);
+    for (stem, expected) in [
+        ("daDi", ["daDiByAm", "daDiBiH", "daDiByaH", "daDizu"]),
+        ("akzi", ["akziByAm", "akziBiH", "akziByaH", "akzizu"]),
+    ] {
+        assert_has_sup_3d(stem, Napumsaka, &[expected[0]]);
+        assert_has_sup_4d(stem, Napumsaka, &[expected[0]]);
+        assert_has_sup_5d(stem, Napumsaka, &[expected[0]]);
+        assert_has_sup_3p(stem, Napumsaka, &[expected[1]]);
+        assert_has_sup_4p(stem, Napumsaka, &[expected[2]]);
+        assert_has_sup_5p(stem, Napumsaka, &[expected[2]]);
+        assert_has_sup_7p(stem, Napumsaka, &[expected[3]]);
+    }
 }
 
 #[test]

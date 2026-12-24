@@ -48,7 +48,7 @@ use crate::samasa;
 use crate::samjna;
 use crate::samprasarana;
 use crate::sanadi;
-use crate::sounds::IK;
+use crate::sounds::{HAL, IK};
 use crate::stritva;
 use crate::sup_karya;
 use crate::svara;
@@ -1421,6 +1421,38 @@ pub(crate) fn derive_vakya(mut prakriya: Prakriya, padas: &[VakyaPada]) -> Resul
     Ok(prakriya)
 }
 
+/// Drops the `su` of `etad` and `tad` before a consonant.
+///
+/// Example: `sas gacCati -> sa gacCati`, `ezas rAmas -> eza rAmaH`
+///
+/// Requiring the whole pada to be `sas` or `ezas` excludes forms with `akac` (`sakas`) and
+/// naY-samasas (`asas`), as the rule states.
+///
+/// (6.1.132 etattadoH sulopo 'koranaYsamAse hali)
+fn try_su_lopa_for_etad_and_tad(p: &mut Prakriya, pada_ends: &[usize]) {
+    let mut i_start = 0;
+    for &i_end in pada_ends {
+        let pada = &p.terms()[i_start..=i_end];
+        let text: String = pada.iter().map(|t| t.text.as_str()).collect();
+        // A pada given as plain text has just one term, which is not a pratyaya.
+        let is_etad_or_tad = pada.len() == 1 || pada.iter().any(|t| t.has_u_in(&["etad", "tad"]));
+        let i_last = (i_start..=i_end)
+            .rev()
+            .find(|&i| p.has(i, |t| !t.is_empty()));
+        let hal_follows = p.terms()[i_end + 1..]
+            .iter()
+            .find(|t| !t.is_empty())
+            .is_some_and(|t| t.has_adi(HAL));
+
+        if let Some(i_last) = i_last {
+            if is_etad_or_tad && matches!(text.as_str(), "sas" | "ezas") && hal_follows {
+                p.run_at("6.1.132", i_last, |t| t.set_antya(""));
+            }
+        }
+        i_start = i_end + 1;
+    }
+}
+
 /// Runs the rules that apply between the padas of a vakya.
 ///
 /// Each pada is already complete, so none of the rules that build a pada (vikaraṇa, aṅga, dvitva,
@@ -1428,6 +1460,7 @@ pub(crate) fn derive_vakya(mut prakriya: Prakriya, padas: &[VakyaPada]) -> Resul
 /// as when 7.3.102 lengthens the `a` of a neuter nominative `vana + m` before `udaka`.
 ///
 /// - `try_pragrhya_rules` marks the pragṛhya padas, which block the sandhi that follows.
+/// - 6.1.132 drops the `su` of `sas` and `ezas` before a consonant.
 /// - Vowel sandhi runs only at the boundaries between padas.
 /// - `tripadi` handles the final `s` and `r` of a pada (8.2.66, 6.1.113, 8.3.x) and the rest of
 ///   8.2 - 8.4.
@@ -1438,6 +1471,8 @@ fn run_vakya_rules(p: &mut Prakriya) {
     // non-empty term of each pada and the first non-empty term of the next.
     let pada_ends: Vec<usize> = p.pada_ends().to_vec();
     p.allowing_settled_changes(|p| {
+        try_su_lopa_for_etad_and_tad(p, &pada_ends);
+
         for i_end in pada_ends {
             let i_start = (0..=i_end).rev().find(|&i| p.has(i, |t| !t.is_empty()));
             let i_next = (i_end + 1..p.terms().len()).find(|&i| p.has(i, |t| !t.is_empty()));
