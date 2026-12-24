@@ -4296,7 +4296,7 @@ mod tests {
 
     #[test]
     fn an_unadi_krdanta_base_gives_mahan_in_the_sup_the_samasa_and_the_vigraha() {
-        // `mahat` is the unadi `ati~` after `maha~`. A plain `(:prAtipadika mahat)` has no `num`.
+        // `mahat` is the unadi `ati~` after `maha~`.
         let mahat = "(:sup (:kft (:DAtu (maha~ BvAdi)) ati~) puM praTamA eka)";
         assert_eq!(
             derived_forms("(sup (:kft (:DAtu (maha~ BvAdi)) ati~) puM praTamA eka)"),
@@ -5112,8 +5112,8 @@ mod tests {
 
     #[test]
     fn an_elided_term_that_gains_a_samjna_is_reported() {
-        // 1.4.3 puts nadI on the elided kvip of su + DI.
-        let sexp = parse(r"(sup (:kft (:DAtu (DyE\ BvAdi)) kvip (upapada su)) strI praTamA eka)")
+        // 1.4.3 puts nadI on the elided kvip of punar + BU.
+        let sexp = parse(r"(sup (:kft (:DAtu (BU BvAdi)) kvip (upapada punar)) strI praTamA eka)")
             .expect("parses");
         let blocks = lisp().evaluate(&sexp).expect("ok").blocks;
         let SectionBody::Derivations(derivations) = &blocks[0].sections[0].body else {
@@ -5124,7 +5124,7 @@ mod tests {
             .flat_map(|d| &d.steps)
             .find(|s| s.code == "1.4.3")
             .expect("uses 1.4.3");
-        assert_eq!(step.terms, vec!["su", "DI", "s"]);
+        assert_eq!(step.terms, vec!["punar", "BU", "s"]);
         let nadi: Vec<_> = step
             .elided
             .iter()

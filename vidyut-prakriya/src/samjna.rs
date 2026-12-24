@@ -9,6 +9,7 @@ use crate::core::operators as op;
 use crate::core::Rule::Varttika;
 use crate::core::{Morph, Prakriya, PrakriyaTag as PT, Tag as T, Term};
 use crate::ganapatha as gana;
+use crate::root_nouns;
 use crate::sounds as al;
 use crate::sounds::{s, Set, AC};
 use crate::stem_gana::{LAUKIKA_SANKHYA, PRATHAMA_ADI, PURVA_ADI, TYAD_ADI, USES_DATARA_DATAMA};
@@ -210,14 +211,8 @@ fn try_run_ghi_nadi_rules(p: &mut Prakriya, i: usize) -> Option<()> {
     let i_sup = p.find_next_where(i, |t| t.is_sup() && !t.is_lupta())?;
     let sup = p.get(i_sup)?;
 
-    // iyan-uvan are defined in 6.4.77 (Snu-dhAtu-bhruvAm) -- only dhAtu and bhrU apply here.
-    //
-    // A samasa (or an upapada-samasa krdanta) that ends in such a word is not iyan-uvan-sthana
-    // by itself (for example, `punarBU` is nadI by 1.4.3.1, and so `punarBu` in the sambuddhi).
-    let iyan_uvan_astri = (prati.has_text("BrU") || prati.is_dhatu())
-        && !prati.has_text("strI")
-        && !(prati.is_dhatu() && p.terms().iter().any(|t| t.is_samasa()));
-    let stri_linga = p.has_tag(PT::Stri);
+    let iyan_uvan_astri = root_nouns::is_iyan_uvan_sthana(p, i);
+    let stri_linga = p.has_tag(PT::Stri) && !root_nouns::is_agent_noun(p, i);
 
     // default: nadI
     // not: iyan-uvan-astrI
@@ -250,18 +245,9 @@ fn try_run_ghi_nadi_rules(p: &mut Prakriya, i: usize) -> Option<()> {
             }
         } else {
             // Base case
-            if p.has_tag(PT::Stri) {
+            if stri_linga {
                 // Nitya Strilinga vachinah
-                //
-                // `su + DI` (su + DyE + kvip) takes nadI only optionally, so that it has both
-                // `suDiyE` and `suDiye`.
-                let is_su_dhi = p.has(i, |t| t.is_dhatu() && t.has_text("DI"))
-                    && p.has_prev_non_empty(i, |t| t.has_text("su"));
-                if is_su_dhi {
-                    p.optional_add_tag_at("1.4.3", i_sup - 1, T::Nadi);
-                } else {
-                    p.add_tag_at("1.4.3", i_sup - 1, T::Nadi);
-                }
+                p.add_tag_at("1.4.3", i_sup - 1, T::Nadi);
             } else if p.has_tag(PT::Bahuvrihi) {
                 // Prathamalinga grahanam .. for eg. bahushreyasI
                 p.run_at(Varttika("1.4.3.1"), i_sup - 1, add_tag(T::Nadi));
@@ -562,6 +548,9 @@ pub fn try_decide_pratipadika(p: &mut Prakriya) -> Option<()> {
         } else if t.is_krt() || t.is_taddhita() || t.is_samasa() {
             // Add tag here but print it later at end of prakriya
             p.get_mut(i)?.add_tag(T::Pratipadika);
+        } else if t.is_dhatu() && t.is_basic_pratipadika() {
+            // A root noun: rAjaSrI, svayamBU, ... (see `root_nouns`).
+            p.add_tag_at("1.2.46", i, T::Pratipadika);
         } else if !t.is_empty()
             && !t.is_dhatu()
             && !t.is_pratyaya()

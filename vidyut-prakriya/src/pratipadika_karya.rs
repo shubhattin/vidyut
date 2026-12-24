@@ -3,7 +3,7 @@ use crate::core::operators as op;
 use crate::core::Prakriya;
 use crate::core::{Morph, PrakriyaTag as PT, Tag as T, Term};
 use crate::Error;
-use crate::{ashtadhyayi, sounds as al};
+use crate::{ashtadhyayi, root_nouns, sounds as al};
 
 /// FOO
 pub fn add_basic(p: &mut Prakriya, basic: &BasicPratipadika) {
@@ -19,6 +19,15 @@ pub fn add_basic(p: &mut Prakriya, basic: &BasicPratipadika) {
     }
     if basic.is_avyaya {
         base.add_tags(&[T::Avyaya]);
+    }
+    if root_nouns::is_root_noun(basic) {
+        // rAjaSrI, svayamBU, ASis, ...
+        base.add_tag(T::Dhatu);
+    }
+    if !basic.is_avyaya && basic.text().ends_with("mahat") {
+        // `mahat` and its compounds (sumahat, ...) are treated like `Satf` by Unadi 2.84, hence
+        // `num` (7.1.70) and `NIp` (4.1.6). The derived `mahat` has the tag from its `ati~`.
+        base.add_tag(T::fdit);
     }
     p.push(base);
 

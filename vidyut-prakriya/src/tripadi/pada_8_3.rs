@@ -967,9 +967,13 @@ fn run_shatva_rules(p: &mut Prakriya) -> Option<()> {
     xy_rule(
         p,
         |x, _| {
+            // `ASis` as a basic pratipadika: ASizO, and with `num` (8.3.58), svASIMzi.
+            let is_basic_shas =
+                x.is_basic_pratipadika() && x.is_dhatu() && x.has_suffix_in(&["Sis", "SIMs"]);
             // Also include SAsu~\\ for ASizO, etc.
-            x.is_any_u(&[Au::vasa_1, Au::SAsu_u, Au::SAsu_a, Au::Gasx])
-                && ((x.has_upadha(IN_KU) && x.has_antya('s'))
+            is_basic_shas
+                || x.is_any_u(&[Au::vasa_1, Au::SAsu_u, Au::SAsu_a, Au::Gasx])
+                    && ((x.has_upadha(IN_KU) && x.has_antya('s'))
                 // HACK for UsatuH (U + s + atuH)
                 || x.has_text("s"))
         },

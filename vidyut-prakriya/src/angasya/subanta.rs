@@ -19,6 +19,7 @@ use crate::core::Rule::Varttika;
 use crate::core::{operators as op, Tag};
 use crate::core::{Morph, Prakriya, PrakriyaTag as PT, Rule, Tag as T, Term, TermView};
 use crate::it_samjna;
+use crate::root_nouns;
 use crate::samjna;
 use crate::sounds as al;
 use crate::sounds::{AC, HAL, IK, JHAL};
@@ -106,7 +107,9 @@ fn try_dirgha_adesha_after_num_agama(p: &mut Prakriya) -> Option<()> {
                 let sub = al::to_dirgha(anga.upadha()?)?;
                 p.run_at("6.4.8", i_anga, |t| t.set_upadha_char(sub));
             }
-        } else if (anga.ends_with("ns") && anga.len() >= 3) || p.view(0, i_anga)?.has_text("mahant")
+        } else if (anga.ends_with("ns") && anga.len() >= 3)
+            // mahAntO, sumahAntO, ... but not the `Satf` of `maha~`, which is not this `mahat`.
+            || (p.view(0, i_anga)?.text().ends_with("mahant") && !anga.is(K::Satf))
         {
             let c = anga.len() - 3;
             let sub = al::to_dirgha(anga.get(c)?)?;
@@ -735,6 +738,8 @@ fn try_ni_adesha(p: &mut Prakriya, i_anga: usize, i: usize) -> Option<()> {
         let nadi_nyap = anga.has_tag_in(&[T::Nadi, T::StriNyap])
             || p.has(i_anga + 1, |t| t.is(S::wAp))
             || after_aap;
+        // `nI` at the end of a basic pratipadika.
+        let is_basic_ni = root_nouns::is_basic_ni(p, i_anga);
         // `bahu` was marked as ghi before its strI-pratyaya (4.1.45) was added.
         let it_ut = (anga.has_antya('i') || anga.has_antya('u'))
             && !p.has(i_anga + 1, |t| t.is_stri_pratyaya());
@@ -751,6 +756,9 @@ fn try_ni_adesha(p: &mut Prakriya, i_anga: usize, i: usize) -> Option<()> {
             op::adesha("7.3.116", p, i, "Am");
         }
         // Add the "nI" dhatu case
+        if is_basic_ni {
+            op::adesha("7.3.116", p, i, "Am");
+        }
         let i_ni_dhatu = p.find_first_where(|t| t.is_dhatu() && t.has_u("RI\\Y"))?;
         // Ensure that there Sup::Ni is "visibly" next to RIY (empty terms in between are okay for
         // the kvip lopa case)

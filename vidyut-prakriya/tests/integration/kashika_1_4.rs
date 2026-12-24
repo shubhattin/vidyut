@@ -43,10 +43,11 @@ fn sutra_1_4_3() {
     assert_has_sup_1s("senAnI", Pum, &["senAnIH"]);
     assert_has_sup_1s("KalapU", Pum, &["KalapUH"]);
 
-    // su + DyE + kvip is optionally nadI in the feminine.
+    // su + DyE + kvip has iyaN (6.4.85), so it is not nadI by 1.4.4, but optionally so before a Nit
+    // (1.4.6) or Am (1.4.5): "sudhIH SrIvat" (SK 306).
     let sudhi = create_upapada_krdanta("suDI", "su", &[], &d("DyE\\", Bhvadi), Krt::kvip);
     assert_has_sup_1s(&sudhi, Stri, &["suDIH"]);
-    assert_has_sup_ss(&sudhi, Stri, &["suDi", "suDIH"]);
+    assert_has_sup_ss(&sudhi, Stri, &["suDIH"]);
     assert_has_sup_4s(&sudhi, Stri, &["suDiyE", "suDiye"]);
     assert_has_sup_5s(&sudhi, Stri, &["suDiyAH", "suDiyaH"]);
     assert_has_sup_6s(&sudhi, Stri, &["suDiyAH", "suDiyaH"]);

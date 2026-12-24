@@ -8,8 +8,8 @@ use vidyut_prakriya::args::Gana::*;
 use vidyut_prakriya::args::Lakara::*;
 use vidyut_prakriya::args::Linga::*;
 use vidyut_prakriya::args::{
-    BaseKrt as Krt, Dhatu, Lakara, Pratipadika, Prayoga, Purusha, Sanadi, Taddhita, Tinanta,
-    Vacana, Vibhakti,
+    BaseKrt as Krt, Dhatu, Lakara, Linga, Pratipadika, Prayoga, Purusha, Sanadi, Subanta, Taddhita,
+    Tinanta, Vacana, Vibhakti,
 };
 use vidyut_prakriya::args::{Krdanta, SamasaArtha, Unadi};
 use vidyut_prakriya::{Rule, Vyakarana};
@@ -1094,4 +1094,159 @@ fn namadhatu_of_a_krdanta_with_a_pada_or_no_derivation() {
     // namadhatu must give no forms and must not panic.
     let pacya = Pratipadika::from(krdanta(&[], &d("qupa\\ca~^z", Bhvadi), Krt::yat));
     assert_has_tip(&[], &kyac(pacya), Lat, &[]);
+}
+
+/// Checks all forms of `pratipadika`, in the order of the traditional table without the vocative.
+fn check_table(pratipadika: impl Into<Pratipadika>, linga: Linga, table: &str) {
+    let pratipadika = pratipadika.into();
+    let vibhaktis = Vibhakti::iter().filter(|v| *v != Vibhakti::Sambodhana);
+    let cells = vibhaktis.flat_map(|vi| Vacana::iter().map(move |va| (vi, va)));
+    let mut expected = table.split_whitespace();
+    for (vibhakti, vacana) in cells {
+        let args = Subanta::new(pratipadika.clone(), linga, vibhakti, vacana);
+        let mut actual: Vec<_> = Vyakarana::new()
+            .derive_subantas(&args)
+            .iter()
+            .map(|p| p.text())
+            .collect();
+        actual.sort();
+        actual.dedup();
+        let cell = expected.next().expect("a form for each cell");
+        let mut cell: Vec<_> = cell.split('/').collect();
+        cell.sort();
+        assert_eq!(actual, cell, "{vibhakti:?} {vacana:?}");
+    }
+}
+
+fn basic(text: &str) -> Pratipadika {
+    Pratipadika::basic(text.try_into().expect("ok"))
+}
+
+/// 7.1.70 and 6.4.10 apply to a basic `mahat` and its compounds, not just to `maha~` + `ati~`.
+#[test]
+fn compounds_of_mahat() {
+    let pum = "sumahAn sumahAntO sumahAntaH sumahAntam sumahAntO sumahataH \
+        sumahatA sumahadByAm sumahadBiH sumahate sumahadByAm sumahadByaH \
+        sumahataH sumahadByAm sumahadByaH sumahataH sumahatoH sumahatAm \
+        sumahati sumahatoH sumahatsu";
+    check_table(basic("sumahat"), Pum, pum);
+    check_table(karmadharaya("su", "mahat"), Pum, pum);
+    assert_has_sup_ss("sumahat", Pum, &["sumahan"]);
+
+    assert_has_sup_1s("sumahat", Napumsaka, &["sumahat"]);
+    assert_has_sup_1d("sumahat", Napumsaka, &["sumahatI"]);
+    assert_has_sup_1p("sumahat", Napumsaka, &["sumahAnti"]);
+    // 4.1.6
+    assert_has_sup_1s("sumahat", Stri, &["sumahatI"]);
+
+    for (text, nom) in [
+        ("mahat", ["mahAn", "mahAntO", "mahAntaH"]),
+        ("atimahat", ["atimahAn", "atimahAntO", "atimahAntaH"]),
+        (
+            "paramamahat",
+            ["paramamahAn", "paramamahAntO", "paramamahAntaH"],
+        ),
+    ] {
+        assert_has_sup_1s(text, Pum, &[nom[0]]);
+        assert_has_sup_1d(text, Pum, &[nom[1]]);
+        assert_has_sup_1p(text, Pum, &[nom[2]]);
+    }
+
+    // Other stems in `at`, and the `Satf` of `maha~`, have no dirgha.
+    assert_has_sup_1s("marut", Pum, &["marut"]);
+    let mahat = krdanta(&[], &d("maha~", Bhvadi), Krt::Satf);
+    assert_has_sup_1d(&mahat, Pum, &["mahantO"]);
+}
+
+/// 8.2.76 and 8.3.60 apply to a basic `ASis` and its compounds, not just to `SAsu~\` + `kvip`.
+#[test]
+fn ashis_as_a_basic_pratipadika() {
+    check_table(
+        basic("ASis"),
+        Stri,
+        "ASIH ASizO ASizaH ASizam ASizO ASizaH \
+         ASizA ASIrByAm ASIrBiH ASize ASIrByAm ASIrByaH \
+         ASizaH ASIrByAm ASIrByaH ASizaH ASizoH ASizAm \
+         ASizi ASizoH ASIHzu/ASIzzu",
+    );
+    assert_has_sup_1s("SuBASis", Pum, &["SuBASIH"]);
+    assert_has_sup_1d("SuBASis", Pum, &["SuBASizO"]);
+    assert_has_sup_1p("svASis", Napumsaka, &["svASIMzi"]);
+    // `sajuz` is the other example of 8.2.66.
+    assert_has_sup_1s("sajuz", Stri, &["sajUH"]);
+    assert_has_sup_1d("sajuz", Stri, &["sajuzO"]);
+    assert_has_sup_3d("sajuz", Stri, &["sajUrByAm"]);
+}
+
+/// A basic pratipadika that ends in a dhatu declines like the same word with `kvip`: 6.4.77 and
+/// 6.4.82 - 6.4.85. See the Siddhantakaumudi and Balamanorama on these rules.
+#[test]
+#[allow(non_snake_case)]
+fn root_nouns_as_basic_pratipadikas() {
+    // `Sr` is a samyoga, so 6.4.82 does not apply.
+    let rAjaSrI = "rAjaSrIH rAjaSriyO rAjaSriyaH rAjaSriyam rAjaSriyO rAjaSriyaH \
+        rAjaSriyA rAjaSrIByAm rAjaSrIBiH rAjaSriye/rAjaSriyE rAjaSrIByAm rAjaSrIByaH \
+        rAjaSriyaH/rAjaSriyAH rAjaSrIByAm rAjaSrIByaH \
+        rAjaSriyaH/rAjaSriyAH rAjaSriyoH rAjaSrIRAm/rAjaSriyAm \
+        rAjaSriyAm/rAjaSriyi rAjaSriyoH rAjaSrIzu";
+    check_table(basic("rAjaSrI"), Stri, rAjaSrI);
+    check_table(karmadharaya("rAja", "SrI"), Stri, rAjaSrI);
+    assert_has_sup_ss("rAjaSrI", Stri, &["rAjaSrIH"]);
+    assert_has_sup_1d("paramaSrI", Stri, &["paramaSriyO"]);
+
+    // 6.4.85
+    let suDI = "suDIH suDiyO suDiyaH suDiyam suDiyO suDiyaH \
+        suDiyA suDIByAm suDIBiH suDiye suDIByAm suDIByaH \
+        suDiyaH suDIByAm suDIByaH suDiyaH suDiyoH suDiyAm \
+        suDiyi suDiyoH suDIzu";
+    check_table(basic("suDI"), Pum, suDI);
+    let su_dhi = create_upapada_krdanta("suDI", "su", &[], &d("DyE\\", Bhvadi), Krt::kvip);
+    check_table(su_dhi, Pum, suDI);
+    check_table(
+        basic("svayamBU"),
+        Pum,
+        "svayamBUH svayamBuvO svayamBuvaH svayamBuvam svayamBuvO svayamBuvaH \
+         svayamBuvA svayamBUByAm svayamBUBiH svayamBuve svayamBUByAm svayamBUByaH \
+         svayamBuvaH svayamBUByAm svayamBUByaH svayamBuvaH svayamBuvoH svayamBuvAm \
+         svayamBuvi svayamBuvoH svayamBUzu",
+    );
+    assert_has_sup_1d("praBU", Pum, &["praBuvO"]);
+    // 6.4.84 and its varttika
+    assert_has_sup_1d("punarBU", Stri, &["punarBvO"]);
+    assert_has_sup_4s("punarBU", Stri, &["punarBvE"]);
+    assert_has_sup_1d("varzABU", Pum, &["varzABvO"]);
+
+    // 6.4.82 after a gati or a karaka
+    assert_has_sup_1d("praDI", Pum, &["praDyO"]);
+    assert_has_sup_2s("praDI", Pum, &["praDyam"]);
+    assert_has_sup_7s("praDI", Pum, &["praDyi"]);
+    assert_has_sup_2s("senAnI", Pum, &["senAnyam"]);
+    assert_has_sup_7s("senAnI", Pum, &["senAnyAm"]);
+    // gatikArakapUrvasyEva
+    assert_has_sup_1d("SudDaDI", Pum, &["SudDaDiyO"]);
+    let parama_dhi = karmadharaya("parama", "DI");
+    assert_has_sup_1d(&parama_dhi, Pum, &["paramaDiyO"]);
+    // 6.4.83
+    assert_has_sup_2s("KalapU", Pum, &["Kalapvam"]);
+    assert_has_sup_2p("KalapU", Pum, &["KalapvaH"]);
+
+    // 1.4.4
+    for (text, linga, sambuddhi) in [
+        ("SrI", Stri, "SrIH"),
+        ("suDI", Stri, "suDIH"),
+        ("suBrU", Stri, "suBrUH"),
+        ("punarBU", Stri, "punarBu"),
+        ("praDI", Stri, "praDi"),
+    ] {
+        assert_has_sup_ss(text, linga, &[sambuddhi]);
+    }
+
+    // 7.1.73 blocks 6.4.77 and 6.4.82.
+    assert_has_sup_1d("suDI", Napumsaka, &["suDinI"]);
+    assert_has_sup_1p("praDI", Napumsaka, &["praDIni"]);
+
+    // Stems with a similar ending are not affected.
+    assert_has_sup_2s("lakzmI", Stri, &["lakzmIm"]);
+    assert_has_sup_2s("vaDU", Stri, &["vaDUm"]);
+    assert_has_sup_1d(nyap("ozaDI"), Stri, &["ozaDyO"]);
 }

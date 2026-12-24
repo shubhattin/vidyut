@@ -45,6 +45,7 @@ mod la_karya;
 mod misc;
 mod pada_8_1;
 mod pratipadika_karya;
+mod root_nouns;
 mod samasa;
 mod samjna;
 mod samprasarana;

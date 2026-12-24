@@ -25,6 +25,7 @@ use crate::core::Tag::FlagPratipadikaNoTiLopa;
 use crate::core::{Morph, Prakriya, PrakriyaTag as PT, Tag as T, Term};
 use crate::dhatu_gana as gana;
 use crate::it_samjna;
+use crate::root_nouns;
 use crate::sounds as al;
 use crate::sounds::{s, Set, AK};
 use crate::{ac_sandhi, Rule};
@@ -766,7 +767,14 @@ fn run_for_final_i_or_u(p: &mut Prakriya, i_anga: usize) -> Option<()> {
         return None;
     }
 
-    let is_asamyogapurva = !is_samyogapurva(p, i_anga);
+    // praDinA, suDinI, ...: `num` (7.1.73) is later, so it blocks `iyaN` and `yaR`.
+    let is_hrasva = anga.has_antya('i') || anga.has_antya('u');
+    if is_hrasva && p.has_tag(PT::Napumsaka) && n.last().is_sup() {
+        return None;
+    }
+
+    let is_asamyogapurva =
+        !root_nouns::is_samyogapurva(p, i_anga).unwrap_or_else(|| is_samyogapurva(p, i_anga));
     // A kvibanta keeps its dhatu-samjna (kvibantA dhAtutvaM na jahati). For a
     // nama-dhatu, the tag is on the elided sanadi pratyaya, as in `lU + tI + (ya) + (v)`.
     let is_kvibanta =
@@ -802,39 +810,34 @@ fn run_for_final_i_or_u(p: &mut Prakriya, i_anga: usize) -> Option<()> {
         if is_anekac {
             // `Dhatu` is understood here even if not stated in the rule.
             // ("dhātoḥ iti vartate" -- Kashika)
-            // `suDI` is one term, or `su` and `DI` as in an upapada samasa (su + DyE + kvip).
-            let is_sudhi = anga.has_text("suDI")
-                || (anga.has_text("DI") && p.has_prev_non_empty(i_anga, |t| t.has_text("su")));
-            if is_sudhi {
+            if root_nouns::is_sudhi(p, i_anga) {
                 p.step("6.4.85");
+            } else if n.last().is_sup()
+                && root_nouns::has_purva_other_than_gati_or_karaka(p, i_anga)
+            {
+                // SudDaDiyO, paramaDiyO, ...: 6.4.77 applies below.
             } else {
                 p.run_at("6.4.82", i_anga, op::antya("y"));
             }
         } else if anga.has_text("vI") && i_anga > 0 && p.has(i_anga - 1, |t| t.is(A::aw)) {
             p.optional_run_at(Kaumudi("2462"), i_anga, op::antya("y"));
         }
+    } else if let Some(rule) = root_nouns::bhu_yan_rule(p, i_anga) {
+        // punarBvO, kAraBvO, varzABvO, ...
+        p.run_at(rule, i_anga, op::antya("v"));
     } else if anga.has_antya(UU)
         && (anga.is_dhatu() || is_kvibanta)
         && n.last().is_sup()
         && is_anekac(p, i_anga, true)
         && is_asamyogapurva
     {
-        if anga.has_text("BU") {
-            if p.has_prev_non_empty(i_anga, |t| t.has_text_in(&["dfn", "kara", "kAra", "punar"])) {
-                // punarBvO, kAraBvO, ...
-                p.run_at(Varttika("6.4.84.1"), i_anga, op::antya("v"));
-            } else {
-                p.step("6.4.85");
-            }
+        if root_nouns::is_bhu(p, i_anga) {
+            p.step("6.4.85");
+        } else if root_nouns::has_purva_other_than_gati_or_karaka(p, i_anga) {
+            // paramaluvO, ...: 6.4.77 applies below.
         } else {
             p.run_at("6.4.83", i_anga, op::antya("v"));
         }
-    } else if anga.has_text("varzABU") {
-        p.run_at("6.4.84", i_anga, op::antya("v"));
-    } else if anga.has_text("BU")
-        && p.has_prev_non_empty(i_anga, |t| t.has_text_in(&["dfn", "kara", "kAra", "punar"]))
-    {
-        p.run_at(Varttika("6.4.84.1"), i_anga, op::antya("v"));
     }
 
     let anga = p.get(i_anga)?;
@@ -844,7 +847,7 @@ fn run_for_final_i_or_u(p: &mut Prakriya, i_anga: usize) -> Option<()> {
         if (anga.has_u("hu\\") || anga.is(V::Snu)) && n.last().is_sarvadhatuka() && is_asamyogapurva
         {
             p.run_at("6.4.87", i_anga, op::antya("v"));
-        } else if anga.is_dhatu() || is_kvibanta || anga.is(V::Snu) || anga.has_text("BrU") {
+        } else if anga.is_dhatu() || is_kvibanta || anga.is(V::Snu) || anga.ends_with("BrU") {
             // Apnuvanti, ...
             to_iy_uv("6.4.77", p, i_anga);
         } else {
