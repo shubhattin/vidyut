@@ -1,6 +1,6 @@
 use crate::errors::Result;
 use crate::normalize_text;
-use crate::scoring::{Model, POSTag};
+use crate::scoring::{Model, POSTag, StateCode};
 use crate::sounds;
 use crate::strict_mode;
 use compact_str::CompactString;
@@ -25,6 +25,14 @@ pub struct Token<'a> {
 pub(crate) struct TokenPool<'a> {
     tokens: Vec<Token<'a>>,
 }
+
+/// Stores the best phrases that we have seen during a segmentation.
+///
+/// `cache[remaining][state]` is the best phrase that has `remaining` left to process and whose last
+/// word has the state `state`. Our score for a word depends on the state of the word before it, so
+/// two phrases are rivals only if their last words share the same state.
+#[derive(Debug, Default)]
+struct ViterbiCache(FxHashMap<String, FxHashMap<StateCode, Phrase>>);
 
 /// Represents an in-progress segment of a phrase.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -62,6 +70,31 @@ impl<'a> TokenPool<'a> {
     /// Returns the token corresponding to the given index, if one exists.
     pub fn get(&self, index: usize) -> Option<&Token> {
         self.tokens.get(index)
+    }
+}
+
+impl ViterbiCache {
+    /// Inserts `phrase` if it is better than all of its rivals, and returns whether it was inserted.
+    fn insert_if_best(&mut self, phrase: &Phrase, state: StateCode) -> bool {
+        // Avoid cloning `remaining` if we've already seen it.
+        if let Some(states) = self.0.get_mut(&phrase.remaining) {
+            match states.get(&state) {
+                Some(rival) if rival.score >= phrase.score => return false,
+                _ => {
+                    states.insert(state, phrase.clone());
+                }
+            }
+        } else {
+            let mut states = FxHashMap::default();
+            states.insert(state, phrase.clone());
+            self.0.insert(phrase.remaining.clone(), states);
+        }
+        true
+    }
+
+    /// Returns the best phrase that has no text left to process.
+    fn best_solution(&self) -> Option<&Phrase> {
+        self.0.get("")?.values().max_by_key(|s| s.score)
     }
 }
 
@@ -188,9 +221,7 @@ impl Chedaka {
         let mut word_cache: FxHashMap<String, Vec<Option<PadaEntry<'a>>>> = FxHashMap::default();
         let mut token_pool: TokenPool<'a> = TokenPool::new();
 
-        // viterbi_cache[remainder][state] = the best result that ends with $state and has $remainder
-        // text remaining in the input.
-        let mut viterbi_cache: FxHashMap<String, FxHashMap<String, Phrase>> = FxHashMap::default();
+        let mut viterbi_cache = ViterbiCache::default();
 
         let score = initial_state.score;
         pq.push(initial_state, score);
@@ -211,9 +242,6 @@ impl Chedaka {
             // above.
             //
             // So once we find a finished solution in our priority queue, we can suspend execution.
-            //
-            // NOTE: this doesn't hold if using an actual Viterbi algorithm as we can suspend only once
-            // we've seen each of our N possible states.
             if cur.remaining.is_empty() {
                 break;
             }
@@ -252,13 +280,11 @@ impl Chedaka {
                 };
 
                 new.score = self.model.score(&new, &token_pool);
-                viterbi_cache
-                    .entry(new.remaining.clone())
-                    .or_default()
-                    .insert("STATE".to_string(), new.clone());
-
-                let new_score = new.score;
-                pq.push(new, new_score);
+                let state = self.model.to_state_code(&None);
+                if viterbi_cache.insert_if_best(&new, state) {
+                    let new_score = new.score;
+                    pq.push(new, new_score);
+                }
                 continue;
             }
 
@@ -292,52 +318,39 @@ impl Chedaka {
                     new.tokens.push(i);
                     new.score = self.model.score(&new, &token_pool);
 
-                    // Use state "STATE" for now since we don't have any states implemented.
-                    let maybe_rival = viterbi_cache
-                        .entry(new.remaining.clone())
-                        .or_default()
-                        .get("STATE");
-                    let new_score = new.score;
-                    if let Some(rival) = maybe_rival {
-                        if rival.score >= new.score {
-                            continue;
-                        }
-                    };
-                    viterbi_cache
-                        .entry(new.remaining.clone())
-                        .or_default()
-                        .insert("STATE".to_string(), new.clone());
-                    pq.push(new, new_score);
+                    let state = self.model.to_state_code(artha);
+                    if viterbi_cache.insert_if_best(&new, state) {
+                        let new_score = new.score;
+                        pq.push(new, new_score);
+                    }
                 }
             }
         }
 
         // Return the best result we could find above.
-        if let Some(solutions) = viterbi_cache.get("") {
-            if let Some(best) = solutions.values().max_by_key(|s| s.score) {
-                let mut ret = Vec::new();
-                for i in &best.tokens {
-                    let token = token_pool.get(*i).expect("present").clone();
+        let Some(best) = viterbi_cache.best_solution() else {
+            return Ok(Vec::new());
+        };
 
-                    // Do this goofy round-trip to avoid lifetime complaints.
-                    let data = match token.data {
-                        Some(data) => {
-                            let packed_data = self.kosha.pack(&data).expect("ok");
-                            Some(self.kosha.unpack(packed_data).expect("ok"))
-                        }
-                        None => None,
-                    };
+        let mut ret = Vec::new();
+        for i in &best.tokens {
+            let token = token_pool.get(*i).expect("present").clone();
 
-                    let token = Token {
-                        text: token.text,
-                        data,
-                    };
-                    ret.push(token);
+            // Do this goofy round-trip to avoid lifetime complaints.
+            let data = match token.data {
+                Some(data) => {
+                    let packed_data = self.kosha.pack(&data).expect("ok");
+                    Some(self.kosha.unpack(packed_data).expect("ok"))
                 }
-                return Ok(ret);
-            }
+                None => None,
+            };
+
+            ret.push(Token {
+                text: token.text,
+                data,
+            });
         }
-        Ok(Vec::new())
+        Ok(ret)
     }
 
     // FIXME: better as an iterator, but hard to implement. For now, update statefully then iterate in
@@ -363,5 +376,150 @@ impl Chedaka {
             cache.insert(text.to_string(), added);
         };
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scoring::{ModelBuilder, State};
+    use vidyut_kosha::entries::{PratipadikaEntry, SubantaEntry};
+    use vidyut_kosha::Builder;
+    use vidyut_prakriya::args::{Linga, Pratipadika, Slp1String, Vacana, Vibhakti};
+    use vidyut_sandhi::{generate_rules, SplitsMap};
+
+    const PUM: Linga = Linga::Pum;
+    const EKA: Vacana = Vacana::Eka;
+
+    /// Creates a chedaka that knows the given masculine singular words.
+    fn create_chedaka(words: &[(&str, &str, Vibhakti)], model: ModelBuilder) -> Chedaka {
+        let dir = tempfile::tempdir().expect("ok");
+
+        let mut kosha = Builder::new(dir.path()).expect("ok");
+        let mut words = words.to_vec();
+        words.sort();
+        for (text, stem, vibhakti) in words {
+            let phit = Pratipadika::basic(Slp1String::from(stem).expect("ok"));
+            let Pratipadika::Basic(basic) = &phit else {
+                unreachable!()
+            };
+            let entry = PratipadikaEntry::basic(basic, &[PUM]);
+            kosha.register_pratipadika_entry(&entry);
+            let entry = SubantaEntry::new(entry, PUM, vibhakti, EKA);
+            kosha.insert(text, &entry.into()).expect("ok");
+        }
+        kosha.finish().expect("ok");
+
+        model.write_model(dir.path()).expect("ok");
+
+        let mut map = SplitsMap::new();
+        for r in generate_rules() {
+            let value = (r.first().to_string(), r.second().to_string());
+            map.insert(r.result().to_string(), value.clone());
+            map.insert(r.result().replace(' ', ""), value);
+        }
+
+        Chedaka::from_parts(
+            Splitter::from_map(map),
+            Kosha::new(dir.path()).expect("ok"),
+            Model::read(&dir.path().join("cheda/model.msgpack")).expect("ok"),
+        )
+    }
+
+    fn texts(tokens: &[Token]) -> Vec<String> {
+        tokens.iter().map(|t| t.text().to_string()).collect()
+    }
+
+    #[test]
+    fn test_viterbi_cache() {
+        let phrase = |tokens: &[usize], score| Phrase {
+            tokens: tokens.to_vec(),
+            remaining: "".to_string(),
+            score,
+        };
+        let model = Model::new();
+        let s1 = model.to_state_code(&None);
+        let s2 = StateCode::default();
+        assert_ne!(s1, s2);
+
+        let mut cache = ViterbiCache::default();
+        assert!(cache.insert_if_best(&phrase(&[1], -10), s1));
+        // Same state, but no improvement.
+        assert!(!cache.insert_if_best(&phrase(&[2], -10), s1));
+        assert!(!cache.insert_if_best(&phrase(&[3], -11), s1));
+        // Different state, so not a rival.
+        assert!(cache.insert_if_best(&phrase(&[4], -20), s2));
+        assert_eq!(cache.best_solution().expect("present").tokens, vec![1]);
+        // Same state, with improvement.
+        assert!(cache.insert_if_best(&phrase(&[5], -5), s2));
+        assert_eq!(cache.best_solution().expect("present").tokens, vec![5]);
+    }
+
+    #[test]
+    fn test_run_keeps_best_phrase_for_each_state() {
+        use Vibhakti::*;
+
+        // `padam` is ambiguous between two states. Its own score favors `Prathama`, but the word
+        // that follows it makes `Dvitiya` the better choice.
+        let state = |v| State::Subanta(PUM, v, EKA);
+        let mut model = ModelBuilder::new();
+        for _ in 0..60 {
+            model.count_transition(State::Initial, state(Prathama));
+        }
+        for _ in 0..40 {
+            model.count_transition(State::Initial, state(Dvitiya));
+        }
+        for _ in 0..99 {
+            model.count_transition(state(Prathama), state(Saptami));
+        }
+        model.count_transition(state(Prathama), state(Trtiya));
+        model.count_transition(state(Dvitiya), state(Trtiya));
+        for lemma in ["pada", "gata"] {
+            model.count_emission(state(Prathama), lemma.to_string());
+        }
+
+        let chedaka = create_chedaka(
+            &[
+                ("padam", "pada", Prathama),
+                ("padam", "pada", Dvitiya),
+                ("gatena", "gata", Trtiya),
+            ],
+            model,
+        );
+
+        let tokens = chedaka.run("padam gatena").expect("ok");
+        assert_eq!(texts(&tokens), vec!["padam", "gatena"]);
+        let vibhakti = match tokens[0].data() {
+            Some(PadaEntry::Subanta(s)) => s.vibhakti(),
+            _ => panic!("Expected subanta"),
+        };
+        assert_eq!(vibhakti, Dvitiya);
+    }
+
+    #[test]
+    fn test_run_with_final_anusvara() {
+        let mut model = ModelBuilder::new();
+        for v in [Vibhakti::Dvitiya, Vibhakti::Panchami] {
+            let state = State::Subanta(PUM, v, EKA);
+            model.count_transition(State::Initial, state);
+            model.count_emission(state, "Dana".to_string());
+            model.count_emission(state, "Darma".to_string());
+        }
+        let chedaka = create_chedaka(
+            &[
+                ("DanAt", "Dana", Vibhakti::Panchami),
+                ("Darmam", "Darma", Vibhakti::Dvitiya),
+            ],
+            model,
+        );
+
+        for text in ["DanAdDarmaM", "DanAdDarmam", "DanAt DarmaM"] {
+            let tokens = chedaka.run(text).expect("ok");
+            assert_eq!(texts(&tokens), vec!["DanAt", "Darmam"], "{text}");
+        }
+        for text in ["DarmaM DanAt", "DarmaM . DanAt"] {
+            let tokens = chedaka.run(text).expect("ok");
+            assert_eq!(tokens[0].text(), "Darmam", "{text}");
+        }
     }
 }

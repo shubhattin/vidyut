@@ -2006,6 +2006,7 @@ dependencies = [
  "rmp-serde",
  "rustc-hash",
  "serde",
+ "tempfile",
  "vidyut-kosha",
  "vidyut-prakriya",
  "vidyut-sandhi",
