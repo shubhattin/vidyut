@@ -300,6 +300,22 @@ impl Splitter {
                 }
             }
         }
+
+        // At the end of a chunk, allow an anusvara to stand for "m". Before a consonant, our
+        // sandhi rules handle this already. But, we must also support text like "DarmaM", which
+        // has nothing after it, and "DarmaM iti".
+        if res[0].is_end_of_chunk() && res[0].first().ends_with('M') {
+            let split = Split {
+                first: anusvara_to_m(res[0].first()),
+                second: res[0].second.clone(),
+                location: Location::EndOfChunk,
+                kind: Kind::Standard,
+            };
+            if !res.contains(&split) {
+                res.push(split);
+            }
+        }
+
         res
     }
 
@@ -328,6 +344,12 @@ fn visarga_to_s(s: &str) -> CompactString {
 fn visarga_to_r(s: &str) -> CompactString {
     let n = s.len();
     CompactString::from(&s[0..n - 1]) + "r"
+}
+
+/// Converts a word ending with an anusvara to end with an `m`.
+fn anusvara_to_m(s: &str) -> CompactString {
+    let n = s.len();
+    CompactString::from(&s[0..n - 1]) + "m"
 }
 
 /// Returns whether the first item in a sandhi split is OK according to some basic heuristics.
@@ -405,6 +427,20 @@ mod tests {
                 kind: *kind,
             })
             .collect()
+    }
+
+    /// A splitter that uses all of our generated rules.
+    fn generated_splitter() -> Splitter {
+        let mut map = SplitsMap::new();
+        for r in crate::generate_rules() {
+            let value = (r.first().to_string(), r.second().to_string());
+            map.insert(r.result().to_string(), value.clone());
+            let no_spaces = r.result().replace(' ', "");
+            if no_spaces != r.result() {
+                map.insert(no_spaces, value);
+            }
+        }
+        Splitter::from_map(map)
     }
 
     #[test]
@@ -492,6 +528,75 @@ mod tests {
         ]);
 
         assert_eq!(sandhi.split_at("devaH", 4), expected);
+    }
+
+    #[test]
+    fn test_split_at_final_anusvara() {
+        let sandhi = generated_splitter();
+        let m = |second| ("Darmam", second, Location::EndOfChunk, Kind::Standard);
+
+        for (input, second) in [
+            ("DarmaM", ""),
+            ("DarmaM iti", "iti"),
+            ("DarmaM ca", "ca"),
+            ("DarmaM .", "."),
+        ] {
+            let actual = sandhi.split_at(input, 5);
+            let expected = &splits(vec![m(second)])[0];
+            // Exactly once, even if a sandhi rule also applies.
+            assert_eq!(
+                actual.iter().filter(|s| *s == expected).count(),
+                1,
+                "{input}: {actual:?}"
+            );
+        }
+
+        // Not at the end of a chunk.
+        let actual = sandhi.split_at("saMskfta", 2);
+        assert!(actual.iter().all(|s| !s.is_end_of_chunk()));
+    }
+
+    #[test]
+    fn test_split_all_with_generated_rules() {
+        let sandhi = generated_splitter();
+        for (input, first, second) in [
+            // Vowels
+            ("rAmotra", "rAmas", "atra"),
+            ("rAmo'tra", "rAmas", "atra"),
+            ("vizRo'tra", "vizRo", "atra"),
+            ("vizRaviti", "vizRo", "iti"),
+            ("vanetra", "vane", "atra"),
+            ("tasmAyiti", "tasmE", "iti"),
+            // Visarga
+            ("namaskAra", "namas", "kAra"),
+            ("nizPala", "nis", "Pala"),
+            ("duzkarma", "dur", "karma"),
+            ("catuzpAda", "catur", "pAda"),
+            ("rAmaSSete", "rAmas", "Sete"),
+            // t
+            ("tacSrutvA", "tat", "SrutvA"),
+            ("tadhi", "tat", "hi"),
+            ("tadmayam", "tat", "mayam"),
+            // Nasals
+            ("tAYCatrUn", "tAn", "SatrUn"),
+            ("tAYSatrUn", "tAn", "SatrUn"),
+            ("pratyaNNAtmA", "pratyaN", "AtmA"),
+            ("saNgamaH", "sam", "gamaH"),
+            ("kiYcit", "kim", "cit"),
+            ("saYcaya", "sam", "caya"),
+            // k, w, p
+            ("vAgISaH", "vAk", "ISaH"),
+            ("vAgarTAviva", "vAk", "arTAviva"),
+            ("zaqAnanaH", "zaw", "AnanaH"),
+        ] {
+            assert!(
+                sandhi
+                    .split_all(input)
+                    .iter()
+                    .any(|s| s.is_valid() && s.first() == first && s.second() == second),
+                "{input} -> {first} + {second}"
+            );
+        }
     }
 
     #[test]
