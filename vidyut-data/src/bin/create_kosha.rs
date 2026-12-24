@@ -159,6 +159,16 @@ fn create_subanta_endings() -> HashMap<String, Vec<(String, Linga, Vibhakti, Vac
     ret
 }
 
+/// Returns whether a feminine stem in `I` ends in the vowel of a dhatu (`rAjaSrI`) or an unadi
+/// (`lakzmI`), not in `NI`, so that its `su` remains: `rAjaSrIs`, `lakzmIs`.
+fn is_stri_without_ni(stem: &str) -> bool {
+    matches!(
+        stem,
+        "DI" | "suDI" | "praDI" | "BI" | "hrI" | "ahrI" | "avI" | "tarI" | "starI" | "tantrI"
+    ) || (stem.ends_with("SrI") && stem != "aSrI")
+        || stem.ends_with("lakzmI")
+}
+
 #[derive(Deserialize)]
 struct DhatuMetadata {
     code: String,
@@ -422,10 +432,35 @@ fn create_all_tinantas(builder: &mut Builder, all_dhatus: &[Dhatu]) -> Entries {
 ///
 /// TODO: gati, cvi
 fn create_inflected_krt_subantas(builder: &mut Builder, all_krdantas: &[Krdanta]) -> Entries {
+    let mut entries = Vec::new();
+    let mut num_without_paradigm = 0;
+    // The padas of all krdantas take more than 10 GB of memory, so don't hold them all at once.
+    for batch in all_krdantas.chunks(100_000) {
+        add_krt_subantas(builder, batch, &mut entries, &mut num_without_paradigm);
+    }
+
+    if num_without_paradigm > 0 {
+        warn!("Paradigm table is full: stored {num_without_paradigm} krdantas pada by pada.");
+    }
+
+    // Needed to avoid spurious optional rules, which cause the dhatu set to
+    // overgenerate.
+    entries.sort();
+    entries.dedup();
+
+    entries
+}
+
+fn add_krt_subantas(
+    builder: &mut Builder,
+    krdantas: &[Krdanta],
+    entries: &mut Entries,
+    num_without_paradigm: &mut usize,
+) {
     let v = create_vyakarana();
     let lvv = sup_options();
-    let paradigms: Vec<(Krdanta, Vec<SmallSubanta>)> = all_krdantas
-        .par_chunks(1 + all_krdantas.len() / 100)
+    let paradigms: Vec<(Krdanta, Vec<SmallSubanta>)> = krdantas
+        .par_chunks(1 + krdantas.len() / 100)
         .flat_map(|chunk| {
             let mut ret = Vec::new();
 
@@ -457,8 +492,6 @@ fn create_inflected_krt_subantas(builder: &mut Builder, all_krdantas: &[Krdanta]
         })
         .collect();
 
-    let mut entries = Vec::new();
-    let mut num_without_paradigm = 0;
     for (krdanta, padas) in paradigms {
         let phit: Pratipadika = krdanta.into();
         let phit_entry = (&phit).try_into().expect("ok");
@@ -482,7 +515,7 @@ fn create_inflected_krt_subantas(builder: &mut Builder, all_krdantas: &[Krdanta]
             match builder.register_subanta_paradigm(&entry, &padas) {
                 Ok(x) => Some(x),
                 Err(Error::TooManyParadigms) => {
-                    num_without_paradigm += 1;
+                    *num_without_paradigm += 1;
                     None
                 }
                 Err(e) => panic!("Could not register paradigm: {e:?}"),
@@ -504,17 +537,6 @@ fn create_inflected_krt_subantas(builder: &mut Builder, all_krdantas: &[Krdanta]
             }
         }
     }
-
-    if num_without_paradigm > 0 {
-        warn!("Paradigm table is full: stored {num_without_paradigm} krdantas pada by pada.");
-    }
-
-    // Needed to avoid spurious optional rules, which cause the dhatu set to
-    // overgenerate.
-    entries.sort();
-    entries.dedup();
-
-    entries
 }
 
 fn create_avyaya_krt_subantas(builder: &mut Builder, all_dhatus: &[Dhatu]) -> Entries {
@@ -618,13 +640,15 @@ fn read_basic_pratipadikas(
                 continue;
             }
         };
-        let pratipadika =
-            if lingas == &[Linga::Stri] && (stem.ends_with('A') || stem.ends_with('I')) {
-                // senA, devI, ...
-                Pratipadika::nyap(stem)
-            } else {
-                Pratipadika::basic(stem)
-            };
+        let pratipadika = if lingas == &[Linga::Stri]
+            && (stem.ends_with('A') || stem.ends_with('I'))
+            && !is_stri_without_ni(&stem)
+        {
+            // senA, devI, ...
+            Pratipadika::nyap(stem)
+        } else {
+            Pratipadika::basic(stem)
+        };
 
         match pratipadika {
             Pratipadika::Basic(ref b) => {
@@ -684,7 +708,8 @@ fn create_basic_subantas(builder: &mut Builder, all_pratipadikas: &Pratipadikas)
                 // Shortcut logic for tricky pratipadikas (aunadika, taddhitanta, ...)
                 let mut used_shortcut = false;
                 for (ending_type, endings) in ending_table.iter() {
-                    if b.text().ends_with(ending_type) {
+                    // ASis, ... are from SAsu~ + kvip, and `vidyut-prakriya` derives them.
+                    if b.text().ends_with(ending_type) && !b.text().ends_with("Sis") {
                         let offset = b.text().len() - ending_type.len();
                         let prefix = &b.text()[..offset];
 

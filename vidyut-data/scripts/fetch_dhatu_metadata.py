@@ -2,19 +2,21 @@
 
 Usage:
 
-    uv run fetch_dhatu_metadata.py
+    uv run fetch_dhatu_metadata.py [path to a local copy of dhatu/data.txt]
 """
 
 
 import csv
 import io
 import json
-import pprint
+import sys
 import urllib.request
-from vidyut.lipi import transliterate, Scheme
 
 
 def load_metadata() -> dict:
+    if len(sys.argv) > 1:
+        with open(sys.argv[1], encoding="utf-8") as f:
+            return json.load(f)
     url = "https://github.com/ashtadhyayi-com/data/raw/refs/heads/master/dhatu/data.txt"
     f = urllib.request.urlopen(url)
     return json.load(f)
