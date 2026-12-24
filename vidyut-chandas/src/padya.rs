@@ -120,6 +120,19 @@ impl VrttaPada {
         &self.weights
     }
 
+    /// Returns whether `aksharas` is exactly this pada. The last akshara can have any weight.
+    pub(crate) fn matches(&self, aksharas: &[&Akshara]) -> bool {
+        let n = self.weights.len();
+        n == aksharas.len()
+            && std::iter::zip(&self.weights, aksharas)
+                .take(n.saturating_sub(1))
+                .all(|(w, a)| match w {
+                    VrttaWeight::G => a.weight() == Weight::G,
+                    VrttaWeight::L => a.weight() == Weight::L,
+                    VrttaWeight::Any => true,
+                })
+    }
+
     /// Returns the caesurae (yati) that occur in this pada.
     pub fn yati(&self) -> &[usize] {
         &self.yati
@@ -186,13 +199,6 @@ impl Vrtta {
     pub(crate) fn try_match(&self, aksharas: &[Vec<Akshara>]) -> MatchType {
         use VrttaWeight::*;
 
-        for row in aksharas {
-            let mut s = Vec::new();
-            for a in row {
-                s.push(a.text.clone());
-            }
-        }
-
         let mut full = Vec::new();
 
         while full.len() < 4 {
@@ -202,11 +208,11 @@ impl Vrtta {
         }
 
         debug_assert_eq!(full.len(), 4);
-        if let Some(last) = full[1].last_mut() {
-            *last = Any;
-        }
-        if let Some(last) = full[3].last_mut() {
-            *last = Any;
+        // pādānte laghur api guruḥ -- the last syllable of any pada can have any weight.
+        for pada in &mut full {
+            if let Some(last) = pada.last_mut() {
+                *last = Any;
+            }
         }
 
         let pattern_flat: Vec<VrttaWeight> = full.iter().flat_map(|x| x.to_owned()).collect();
@@ -287,6 +293,9 @@ impl TryFrom<&str> for Vrtta {
 pub(crate) enum JatiKind {
     /// A default jati.
     Basic,
+    /// A jati in the *āryā* family, which divides each half into gaṇas of four mātrās and restricts
+    /// which gaṇas can be used.
+    Arya,
     /// Requires that each pada ends in ra-la-ga (_._._)
     Vaitaliyam,
     /// Requires that each pada ends in ra-ya (_._.__)
@@ -302,6 +311,56 @@ pub struct Jati {
     matras: Vec<i32>,
     /// Any special conditions the jati must follow.
     kind: JatiKind,
+}
+
+/// Returns whether the given half-verse uses the gaṇas that the *āryā* family allows.
+///
+/// `matras` is the number of mātrās in the half. We divide the half into gaṇas of four mātrās each.
+/// Then:
+///
+/// - no gaṇa can have a syllable that crosses into the next gaṇa.
+/// - the odd gaṇas cannot be `ja` (L G L).
+/// - the sixth gaṇa must be either `ja` or `na` and `la` (L L L L). But if the half has just 27
+///   mātrās, the sixth gaṇa is instead a single `la`.
+fn has_arya_ganas(half: &[Akshara], matras: i32) -> bool {
+    use Weight::*;
+
+    let is_short = matras == 27;
+    let mut weights = half.iter().map(|a| a.weight());
+    let mut remaining = matras;
+    for i in 1.. {
+        let len = if i == 6 && is_short { 1 } else { 4 };
+        if remaining < len {
+            // All that's left is the final guru, if any.
+            break;
+        }
+
+        let mut gana = Vec::new();
+        let mut cur = 0;
+        while cur < len {
+            let Some(w) = weights.next() else {
+                // The final syllable of a half is guru even if we scan it as laghu.
+                return cur + 1 == len && remaining == len;
+            };
+            gana.push(w);
+            cur += if w == G { 2 } else { 1 };
+        }
+        if cur != len {
+            return false;
+        }
+
+        let is_ja = gana == [L, G, L];
+        let is_ok = match i {
+            6 if is_short => true,
+            6 => is_ja || gana == [L, L, L, L],
+            _ => i % 2 == 0 || !is_ja,
+        };
+        if !is_ok {
+            return false;
+        }
+        remaining -= len;
+    }
+    true
 }
 
 impl Jati {
@@ -415,7 +474,16 @@ impl Jati {
                     MatchType::None
                 }
             }
-            _ => MatchType::Full,
+            JatiKind::Arya => {
+                let all_match = std::iter::zip(akshara_padas.chunks(2), self.matras.chunks(2))
+                    .all(|(padas, matras)| has_arya_ganas(&padas.concat(), matras.iter().sum()));
+                if all_match {
+                    MatchType::Full
+                } else {
+                    MatchType::None
+                }
+            }
+            JatiKind::Basic => MatchType::Full,
         }
     }
 }
@@ -463,5 +531,68 @@ mod tests {
             shardula.padas()[0].ganas(),
             vec![Ma, Sa, Ja, Sa, Ta, Ta, Ga]
         );
+    }
+
+    fn aksharas(weights: &str) -> Vec<Akshara> {
+        weights
+            .chars()
+            .filter_map(|c| c.to_string().parse().ok())
+            .map(|w| Akshara::new("a".to_string(), w))
+            .collect()
+    }
+
+    #[test]
+    fn vrtta_match_type() {
+        let indravajra: Vrtta = "indravajrA\tvrtta\tGGLGGLLGLGG".try_into().unwrap();
+        let guru = "GGLGGLLGLGG";
+        let laghu = "GGLGGLLGLGL";
+
+        let check = |text: &str| indravajra.try_match(&[aksharas(text)]);
+        assert_eq!(check("GGLGG"), MatchType::Prefix);
+        assert_eq!(check("GGLGL"), MatchType::None);
+        for last in [guru, laghu] {
+            assert_eq!(check(last), MatchType::Pada);
+            assert_eq!(check(&[last, "GG"].concat()), MatchType::Prefix);
+            // Any pada can end in a laghu.
+            for i in 0..4 {
+                let mut verse = vec![guru; 4];
+                verse[i] = last;
+                assert_eq!(check(&verse.concat()), MatchType::Full);
+            }
+        }
+        assert_eq!(check(&[guru; 5].concat()), MatchType::None);
+    }
+
+    #[test]
+    fn arya_ganas() {
+        let check = |text: &str, n| has_arya_ganas(&aksharas(text), n);
+
+        // 30 matras
+        assert!(check("GG GG GG GG GG LGL GG G", 30));
+        assert!(check("GLL LGL LLG LGL LLLL LLLL GG G", 30));
+        // Final laghu
+        assert!(check("GG GG GG GG GG LGL GG L", 30));
+        // Odd ganas can't be `ja`.
+        assert!(!check("LGL GG GG GG GG LGL GG G", 30));
+        assert!(!check("GG GG LGL GG GG LGL GG G", 30));
+        assert!(!check("GG GG GG GG LGL LGL GG G", 30));
+        assert!(!check("GG GG GG GG GG LGL LGL G", 30));
+        // The sixth gana must be `ja` or `na-la`.
+        assert!(!check("GG GG GG GG GG GG GG G", 30));
+        assert!(!check("GG GG GG GG GG GLL GG G", 30));
+        // Syllables can't cross ganas.
+        assert!(!check("LG GL GG GG GG LGL GG G", 30));
+
+        // 27 matras
+        assert!(check("GG GG GG GG GG L GG G", 27));
+        assert!(check("GG GG GG GG GG L GG L", 27));
+        assert!(!check("GG GG GG GG LGL L GG G", 27));
+        assert!(!check("GG GG GG GG GG L LGL G", 27));
+        assert!(!check("GG GG GG GG GG G LLL G", 27));
+
+        // 32 matras
+        assert!(check("GG GG GG GG GG LGL GG GG", 32));
+        assert!(check("GG GG GG GG GG LGL GG GL", 32));
+        assert!(!check("GG GG GG GG GG GG GG GG", 32));
     }
 }

@@ -106,16 +106,16 @@ impl Chandas {
         // later.
         let jatis = vec![
             Jati::with_kind("vEtAlIyam", vec![14, 16, 14, 16], JatiKind::Vaitaliyam),
-            Jati::new("upagIti", vec![12, 15, 12, 15]),
-            Jati::new("AryAgIti", vec![12, 20, 12, 20]),
-            Jati::new("gIti", vec![12, 18, 12, 18]),
-            Jati::new("udgIti", vec![12, 15, 12, 18]),
+            Jati::with_kind("upagIti", vec![12, 15, 12, 15], JatiKind::Arya),
+            Jati::with_kind("AryAgIti", vec![12, 20, 12, 20], JatiKind::Arya),
+            Jati::with_kind("gIti", vec![12, 18, 12, 18], JatiKind::Arya),
+            Jati::with_kind("udgIti", vec![12, 15, 12, 18], JatiKind::Arya),
             Jati::with_kind(
                 "OpacCandasikam",
                 vec![16, 18, 16, 18],
                 JatiKind::Aupacchandasikam,
             ),
-            Jati::new("AryA", vec![12, 18, 12, 15]),
+            Jati::with_kind("AryA", vec![12, 18, 12, 15], JatiKind::Arya),
         ];
 
         Self { vrttas, jatis }
@@ -175,7 +175,7 @@ impl Chandas {
         let aksharas = scan_lines(text.lines());
 
         // Try vrttas first because these are more exact and can be confused for certain jati
-        // types.
+        // types. A later candidate must have a better match type than all earlier ones.
         let mut best_match = MatchType::None;
         let mut i_best = None;
         for (i, vrtta) in self.vrttas.iter().enumerate() {
@@ -185,40 +185,91 @@ impl Chandas {
                 best_match = match_type;
             }
         }
+        let mut best_padya = i_best.map(|i| Padya::Vrtta(self.vrttas[i].clone()));
 
-        if let Some(i) = i_best {
-            return Match {
-                padya: Some(Padya::Vrtta(self.vrttas[i].clone())),
-                match_type: best_match,
-                aksharas,
-            };
-        }
-
-        for jati in &self.jatis {
-            let aksharas = scan_lines(text.lines());
-            let flattened_aksharas: Vec<_> = aksharas.clone().into_iter().flatten().collect();
-            let res = jati.try_match(&flattened_aksharas);
-            if res == MatchType::Full {
-                return Match {
-                    padya: Some(Padya::Jati(jati.clone())),
-                    match_type: MatchType::Full,
-                    aksharas,
-                };
+        if let Some((upajati, match_type)) = self.try_match_upajati(&aksharas) {
+            if match_type > best_match {
+                best_padya = Some(Padya::Vrtta(upajati));
+                best_match = match_type;
             }
         }
 
-        // No luck -- return.
+        // A jati that matches the full input is better than a vrtta that the input matches only in
+        // part, e.g. if a complete jati verse has the same weights as the start of a long vrtta.
+        if best_match < MatchType::Full {
+            let flattened_aksharas: Vec<_> = aksharas.iter().flatten().cloned().collect();
+            for jati in &self.jatis {
+                let match_type = jati.try_match(&flattened_aksharas);
+                if match_type > best_match {
+                    best_padya = Some(Padya::Jati(jati.clone()));
+                    best_match = match_type;
+                }
+            }
+        }
+
         Match {
-            padya: None,
-            match_type: MatchType::None,
+            padya: best_padya,
+            match_type: best_match,
             aksharas,
         }
+    }
+
+    /// Checks whether the input is an *upajāti*, which freely mixes the padas of two similar vrttas.
+    ///
+    /// Vrttas of this type have no fixed pattern, so they are not part of `vrttas()`. Instead, we
+    /// return a vrtta with the padas that were used. If the input has fewer than 4 padas, then the
+    /// returned vrtta does too.
+    ///
+    /// We support this vrtta only if this classifier has both of the vrttas that it mixes.
+    fn try_match_upajati(&self, aksharas: &[Vec<Akshara>]) -> Option<(Vrtta, MatchType)> {
+        const UPAJATI: &str = "upajAti";
+        const MIXTURES: &[(&str, &str)] =
+            &[("indravajrA", "upendravajrA"), ("vaMSasTa", "indravaMSA")];
+
+        let pada = |name: &str| {
+            let vrtta = self.vrttas.iter().find(|v| v.name() == name)?;
+            vrtta.padas().first()
+        };
+        let aksharas: Vec<&Akshara> = aksharas.iter().flatten().collect();
+
+        for (x, y) in MIXTURES {
+            let (Some(x), Some(y)) = (pada(x), pada(y)) else {
+                continue;
+            };
+            let len_pada = x.weights().len();
+            if len_pada == 0 {
+                continue;
+            }
+            let rows = aksharas.chunks_exact(len_pada);
+            if !rows.remainder().is_empty() {
+                continue;
+            }
+
+            let padas: Option<Vec<_>> = rows
+                .map(|row| [x, y].into_iter().find(|p| p.matches(row)).cloned())
+                .collect();
+            let Some(padas) = padas else {
+                continue;
+            };
+
+            let is_mixed = padas.contains(x) && padas.contains(y);
+            if is_mixed && padas.len() <= 4 {
+                let match_type = if padas.len() == 4 {
+                    MatchType::Full
+                } else {
+                    MatchType::Pada
+                };
+                return Some((Vrtta::new(UPAJATI, padas), match_type));
+            }
+        }
+        None
     }
 
     /// Classifies the input string against an internal list of meters and returns all possible
     /// matches.
     ///
-    /// Currently, this function supports only vrttas.
+    /// Results are in the order vrttas, *upajāti*, then jatis. For a jati, we return only full
+    /// matches.
     pub fn classify_all(&self, text: impl AsRef<str>) -> Matches {
         self.classify_all_inner(text.as_ref())
     }
@@ -236,8 +287,13 @@ impl Chandas {
             }
         }
 
+        if let Some((upajati, match_type)) = self.try_match_upajati(&aksharas) {
+            padyas.push(Padya::Vrtta(upajati));
+            match_types.push(match_type);
+        }
+
+        let flattened_aksharas: Vec<_> = aksharas.iter().flatten().cloned().collect();
         for jati in &self.jatis {
-            let flattened_aksharas: Vec<_> = aksharas.clone().into_iter().flatten().collect();
             let res = jati.try_match(&flattened_aksharas);
             if res == MatchType::Full {
                 padyas.push(Padya::Jati(jati.clone()));
@@ -423,5 +479,182 @@ mod tests {
         let ret = c.classify_all("kaScitkAntA");
         assert_eq!(ret.padyas().len(), 1);
         assert_eq!(ret.padyas()[0].name(), "mandAkrAntA");
+    }
+
+    fn all_meters() -> Chandas {
+        Chandas::from_text(include_str!("../data/meters.tsv")).expect("ok")
+    }
+
+    fn assert_match(c: &Chandas, text: &str, name: &str, match_type: MatchType) {
+        let res = c.classify(text);
+        let actual = res.padya().as_ref().map(|p| p.name());
+        assert_eq!(
+            (actual, res.match_type()),
+            (Some(name), match_type),
+            "{text}"
+        );
+    }
+
+    // Gita 11.15. The first three padas are indravajrA, and the last is upendravajrA.
+    const GITA_11_15: [&str; 4] = [
+        "paSyAmi devAMstava deva dehe",
+        "sarvAMstaTA BUtaviSezasaNGAn .",
+        "brahmARamISaM kamalAsanasTam",
+        "fzIMSca sarvAnuragAMSca divyAn ..",
+    ];
+
+    #[test]
+    fn classify_upajati() {
+        let c = all_meters();
+        assert_match(&c, &GITA_11_15.join("\n"), "upajAti", MatchType::Full);
+
+        // Raghuvamsha 2.1
+        let text = "aTa prajAnAmaDipaH praBAte
+            jAyApratigrAhitaganDamAlyAm .
+            vanAya pItapratibadDavatsAM
+            yaSoDano Denumfzermumoca ..";
+        assert_match(&c, text, "upajAti", MatchType::Full);
+
+        // Patterns only. `i` and `u` differ in just the first syllable.
+        let i = "tA tA ta tA tA ta ta tA ta tA tA";
+        let u = "ta tA ta tA tA ta ta tA ta tA tA";
+        let check = |padas: &[&str], name, match_type| {
+            assert_match(&c, &padas.join("\n"), name, match_type)
+        };
+        check(&[i, i, i, i], "indravajrA", MatchType::Full);
+        check(&[u, u, u, u], "upendravajrA", MatchType::Full);
+        check(&[i, u, i, u], "AKyAnikI", MatchType::Full);
+        check(&[u, i, u, i], "viparItAKyAnikI", MatchType::Full);
+        for padas in [
+            [i, i, i, u],
+            [i, i, u, i],
+            [i, i, u, u],
+            [i, u, i, i],
+            [i, u, u, i],
+            [i, u, u, u],
+            [u, i, i, i],
+            [u, i, i, u],
+            [u, i, u, u],
+            [u, u, i, i],
+            [u, u, i, u],
+            [u, u, u, i],
+        ] {
+            check(&padas, "upajAti", MatchType::Full);
+        }
+        check(&[i, i, u], "upajAti", MatchType::Pada);
+        check(&[i], "indravajrA", MatchType::Pada);
+        check(&[i, i], "indravajrA", MatchType::Pada);
+
+        // vaMSasTa and indravaMSA
+        let v = "ta tA ta tA tA ta ta tA ta tA ta tA";
+        let w = "tA tA ta tA tA ta ta tA ta tA ta tA";
+        check(&[v, v, v, v], "vaMSasTa", MatchType::Full);
+        check(&[w, w, w, w], "indravaMSA", MatchType::Full);
+        check(&[v, w, v, v], "upajAti", MatchType::Full);
+        check(&[v, w], "upajAti", MatchType::Pada);
+
+        // Only four padas, and only from the same pair.
+        for padas in [&[i, i, u, i, u][..], &[i, v][..]] {
+            let res = c.classify(padas.join("\n"));
+            assert_ne!(res.padya().as_ref().map(|p| p.name()), Some("upajAti"));
+        }
+
+        // Requires the vrttas that it mixes.
+        let res = new_chandas().classify(GITA_11_15.join("\n"));
+        assert_eq!(res.match_type(), MatchType::None);
+    }
+
+    #[test]
+    fn upajati_returns_padas() {
+        let c = all_meters();
+        let res = c.classify_all(GITA_11_15.join("\n"));
+        assert_eq!(res.match_types(), &[MatchType::Full]);
+        let Padya::Vrtta(v) = &res.padyas()[0] else {
+            panic!("Expected vrtta");
+        };
+        assert_eq!(v.name(), "upajAti");
+        assert_eq!(v.padas().len(), 4);
+        assert_eq!(v.padas()[0], v.padas()[1]);
+        assert_eq!(v.padas()[0], v.padas()[2]);
+        assert_ne!(v.padas()[0], v.padas()[3]);
+    }
+
+    #[test]
+    fn classify_with_laghu_at_end_of_odd_pada() {
+        // Kumarasambhava 1.1. The third pada ends in a laghu.
+        let c = all_meters();
+        let i = "tA tA ta tA tA ta ta tA ta tA tA";
+        let i_laghu = "tA tA ta tA tA ta ta tA ta tA ta";
+        assert_match(
+            &c,
+            &[i_laghu, i, i_laghu, i].join("\n"),
+            "indravajrA",
+            MatchType::Full,
+        );
+    }
+
+    #[test]
+    fn classify_full_jati_beats_partial_vrtta() {
+        let text = concat!(
+            "yenAmandamarande daladaravinde dinAnyanAyizata |",
+            "kuwaje Kalu tenehA tenehA maDukareRa kaTam ||"
+        );
+        let weights: String = scan_lines(text.lines())
+            .iter()
+            .flatten()
+            .map(|a| a.weight().as_str())
+            .collect();
+        let vrtta = |pattern: String| -> Vrtta {
+            format!("test\tvrtta\t{pattern}")
+                .as_str()
+                .try_into()
+                .unwrap()
+        };
+
+        // The verse is a prefix of this vrtta ...
+        let c = Chandas::new(vec![vrtta(format!("{weights}GG"))]);
+        assert_eq!(c.classify_all(text).match_types()[0], MatchType::Prefix);
+        assert_match(&c, text, "AryA", MatchType::Full);
+
+        // ... and exactly one pada of this one.
+        let c = Chandas::new(vec![vrtta(weights.clone())]);
+        assert_eq!(c.classify_all(text).match_types()[0], MatchType::Pada);
+        assert_match(&c, text, "AryA", MatchType::Full);
+
+        // But, a vrtta wins a tie.
+        let n = weights.len();
+        let padas = [
+            &weights[..1],
+            &weights[1..2],
+            &weights[2..3],
+            &weights[3..n],
+        ];
+        let c = Chandas::new(vec![vrtta(padas.join("/"))]);
+        assert_match(&c, text, "test", MatchType::Full);
+    }
+
+    #[test]
+    fn classify_all_checks_arya_ganas() {
+        // The mAtrAs match `AryA`, but the sixth gana is G G.
+        let c = new_chandas();
+        let text = concat!(
+            "tA tA tA tA tA tA | tA tA tA tA tA tA tA tA tA |",
+            "tA tA tA tA tA tA | tA tA tA tA ta tA tA tA",
+        );
+        assert_eq!(c.classify(text).match_type(), MatchType::None);
+    }
+
+    #[test]
+    fn meter_names() {
+        let c = all_meters();
+        for name in [
+            "SArdUlavikrIqita",
+            "mAlinI",
+            "meGavisPUrjita",
+            "mOktikadAma",
+        ] {
+            assert!(c.vrttas().iter().any(|v| v.name() == name), "{name}");
+        }
+        assert_eq!(c.vrttas().iter().filter(|v| v.name() == "SrI").count(), 1);
     }
 }

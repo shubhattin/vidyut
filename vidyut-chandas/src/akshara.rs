@@ -20,7 +20,8 @@ enum_boilerplate!(Weight, {
 /// An akshara follows the following rules:
 ///
 /// - It must contain exactly one vowel.
-/// - It must end with a vowel, an anusvara, or a visarga.
+/// - It must end with a vowel, an anusvara, or a visarga. (The last akshara of a line may also end
+///   with consonants.)
 /// - It must not start with an anusvara or visarga.
 ///
 /// Together, these three rurles mean that an input string has exactly one division into aksharas.
@@ -108,8 +109,10 @@ pub fn scan_line(text: impl AsRef<str>) -> Vec<Akshara> {
             };
 
             let has_hrasva = cur.chars().any(sounds::is_hrasva);
-            let has_visarga_or_anusvara = matches!(cur.chars().last(), Some('M') | Some('H'));
-            let weight = if has_hrasva && !next_is_samyogadi && !has_visarga_or_anusvara {
+            // Any other consonant starts the next akshara, so only the last akshara in the line can
+            // end with one.
+            let is_closed = cur.ends_with(|c| matches!(c, 'M' | 'H') || sounds::is_hal(c));
+            let weight = if has_hrasva && !next_is_samyogadi && !is_closed {
                 Weight::L
             } else {
                 Weight::G
@@ -137,15 +140,24 @@ pub fn scan_lines<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<Vec<Akshara>>
             continue;
         }
 
-        // If the first sound of the next line is heavy and in contact with this line, make the
-        // last akshara of `scan` heavy.
+        // If the next line is in contact with this line, it might change the weight of the last
+        // akshara of `scan`.
         if let Some(next) = clean_lines.get(i + 1) {
             let touches_next = line.ends_with(is_sanskrit) && next.starts_with(is_sanskrit);
-            if touches_next
-                && (sounds::is_samyogadi(next)
-                    || (line.ends_with(is_hal) && next.starts_with(is_hal)))
-            {
-                scan.last_mut().expect("checked non-empty").weight = Weight::G;
+            let last = scan.last_mut().expect("checked non-empty");
+            if touches_next && sounds::is_samyogadi(next) {
+                last.weight = Weight::G;
+            } else if touches_next && next.starts_with(sounds::is_ac) {
+                // A single final consonant joins the next line's vowel (`anIkam eva` is scanned as
+                // `a-nI-ka-me-va`), so it no longer makes its own akshara heavy.
+                let vowel_index = last.text.find(sounds::is_ac).expect("has one vowel");
+                let (vowel, coda) = last.text[vowel_index..].split_at(1);
+                if vowel.starts_with(sounds::is_hrasva)
+                    && coda.len() == 1
+                    && coda.starts_with(is_hal)
+                {
+                    last.weight = Weight::L;
+                }
             }
         }
 
@@ -219,6 +231,23 @@ mod tests {
     }
 
     #[test]
+    fn test_scan_line_with_final_consonant() {
+        let akshara_weights = |text: &str| -> Vec<Weight> { weights(&scan_line(text)) };
+
+        assert_eq!(akshara_weights("anIkam"), vec![L, G, G]);
+        assert_eq!(akshara_weights("tat"), vec![G]);
+        assert_eq!(akshara_weights("tat ."), vec![G]);
+        assert_eq!(akshara_weights("tat eva"), vec![L, G, L]);
+        assert_eq!(
+            scan_line("anIkam")
+                .iter()
+                .map(|a| a.num_matras())
+                .sum::<i32>(),
+            5
+        );
+    }
+
+    #[test]
     fn test_scan_lines() {
         let scan = scan_lines(
             "vAgarTAviva saMpfktO
@@ -265,15 +294,35 @@ mod tests {
 
     #[test]
     fn test_scan_block_with_laghu_weight_change() {
+        // Last syllable is guru because it ends in a consonant.
         let scan = scan_lines("anIkam".lines());
-        assert_eq!(weights(&scan[0]), vec![L, G, L]);
+        assert_eq!(weights(&scan[0]), vec![L, G, G]);
 
-        // Last syllable of `anIkam` becomes guru due to following samyoga.
+        // Last syllable of `anIkam` stays guru due to following samyoga or consonant.
         let scan = scan_lines("anIkam\nvyUQam".lines());
         assert_eq!(weights(&scan[0]), vec![L, G, G]);
 
-        // Last syllable of `anIka` stays laghu due to following vowel.
+        let scan = scan_lines("anIkam\ntasya".lines());
+        assert_eq!(weights(&scan[0]), vec![L, G, G]);
+
+        // Last syllable of `anIka` becomes laghu due to following vowel.
         let scan = scan_lines("anIkam\neva".lines());
         assert_eq!(weights(&scan[0]), vec![L, G, L]);
+
+        // But not if punctuation separates the two lines, ...
+        let scan = scan_lines("anIkam .\neva".lines());
+        assert_eq!(weights(&scan[0]), vec![L, G, G]);
+
+        // ... if the syllable is heavy regardless, ...
+        let scan = scan_lines("narAn\neva".lines());
+        assert_eq!(weights(&scan[0]), vec![L, G]);
+        let scan = scan_lines("naraM\neva".lines());
+        assert_eq!(weights(&scan[0]), vec![L, G]);
+
+        // ... or if another consonant is left behind.
+        let scan = scan_lines("suhArd\neva".lines());
+        assert_eq!(weights(&scan[0]), vec![L, G]);
+        let scan = scan_lines("amarw\neva".lines());
+        assert_eq!(weights(&scan[0]), vec![L, G]);
     }
 }
